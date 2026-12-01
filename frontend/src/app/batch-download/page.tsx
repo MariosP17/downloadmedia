@@ -24,14 +24,17 @@ type HydratedItem = StorageItem & {
   posterUrl: string;
   displayName: string;
   itemType: string;
+  episodeTitleWithEpisodeInfo: string;
   episodeTitle: string;
+  episodeInfo: {season: number, episode: number} | null;
   number: number;
 };
 
 type SeriesItem={
   ttid: string;
   posterUrl: string;
-  displayName: string;}
+  displayName: string;
+}
 
 
 
@@ -154,7 +157,9 @@ export default function BatchDownloadPage() {
           const baseImdbId = item.ttid.split(":")[0];
           let posterUrl = "/no-poster-16-9.jpg"; 
           let displayName = item.title || "Unknown Title";
+          let episodeTitleWithEpisodeInfo = "";
           let episodeTitle = "";
+          let episodeInfo: {season: number, episode: number} | null = null;
           let itemType = item.type;
 
           if (!metaCache[baseImdbId]) {
@@ -183,7 +188,9 @@ export default function BatchDownloadPage() {
               );
               if (matchingVideo) {
                 displayName = `${cached.name}`;
-                episodeTitle = `S${matchingVideo.season.toString().padStart(2, "0")}E${matchingVideo.number.toString().padStart(2, "0")} ${matchingVideo.name || "Episode"} `;
+                episodeTitle = matchingVideo.name || "Episode";
+                episodeInfo = {season: matchingVideo.season, episode: matchingVideo.number};
+                episodeTitleWithEpisodeInfo = `S${episodeInfo.season.toString().padStart(2, "0")}E${episodeInfo.episode.toString().padStart(2, "0")} ${episodeTitle} `;
                 posterUrl = matchingVideo.poster || matchingVideo.thumbnail || posterUrl;
               } else {
                 displayName = cached.name;
@@ -207,7 +214,9 @@ export default function BatchDownloadPage() {
             posterUrl,
             displayName,
             itemType,
+            episodeTitleWithEpisodeInfo,
             episodeTitle,
+            episodeInfo: episodeInfo,
             number: parseInt(item.ttid.split(":")[2]) || -1
           });
         }
@@ -519,7 +528,11 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
               idx: item.fileIdx,
               name: item.filename ||"Raw Stream Index Output",
               ttid: item.ttid,
-              folderName: item.episodeTitle || null
+              folderName: item.episodeTitleWithEpisodeInfo || null,
+              title: item.itemType === "series" ? item.episodeTitle : item.displayName || null,
+              seriesTitle: item.itemType === "series" ? item.displayName : null,
+              episodeSeason: item.episodeInfo ? item.episodeInfo["season"] : null,
+              episodeNumber: item.episodeInfo ? item.episodeInfo["episode"] : null
             })),
             path: targetPath
           })
@@ -883,7 +896,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
                           
                         <div className="flex flex-col min-w-0">
                           <Link className={`text-xs text-zinc-400 truncate ${isOn ? 'hover:cursor-pointer hover:text-blue-400' : ''}`} title={episodeItem.filename || episodeItem.title} 
-                            href={isOn ? `/series/${seriesItem.ttid}/${encodeURIComponent(seriesItem.displayName)}?season=${seasonOrTorrent}` : ''}
+                            href={isOn ? `/series/${seriesItem.ttid}/${encodeURIComponent(seriesItem.displayName)}?season=${episodeItem.ttid.split(':')[1]}` : ''}
                             >
                             { !isOn ? `⚙️ ${episodeItem.provider || "Unknown Provider"}` : parseInt(episodeItem.ttid.split(':')[1]) > 0 ? `Season ${episodeItem.ttid.split(':')[1]}` : `Specials`}
                           </Link>
@@ -892,7 +905,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
                             <Link 
                               className={`${applyBreak(episodeItem.episodeTitle)} text-sm w-fit font-semibold text-zinc-200 mt-0.5 hover:cursor-pointer hover:text-blue-400`} 
                               title={episodeItem.episodeTitle} 
-                              href={`/series/${encodeURIComponent(episodeItem.ttid)}/${encodeURIComponent(seriesItem.displayName)}`}
+                              href={`/series/${encodeURIComponent(episodeItem.ttid)}/${encodeURIComponent(episodeItem.episodeTitle)}`}
                               // onClick={(e) => {
                               //   e.stopPropagation();
                               //   router.push(`/series/${encodeURIComponent(episodeItem.ttid)}/${encodeURIComponent(seriesItem.displayName)}`);

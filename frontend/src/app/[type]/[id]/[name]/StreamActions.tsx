@@ -12,6 +12,7 @@ type Props = {
   title?: string;
   id: string;
   ttid: string;
+  itemTitle: string;
   data: { progress: number; status: string };
   opts: { [key: string]: any }[];
   config: any;
@@ -21,7 +22,7 @@ type ServerDownloadState = "idle" | "loading" | "downloading" | "completed" | "f
 
 
 // Main Downloader Component Module
-export default function StreamActions({ hash, filename, title, id, ttid,data,opts,config }: Props) {
+export default function StreamActions({ hash, filename, title, id, ttid,itemTitle,data,opts,config }: Props) {
   const [copiedServer, setCopiedServer] = useState(false);
   const [copiedDevice, setCopiedDevice] = useState(false);
   const [deviceLoading, setDeviceLoading] = useState(false);
@@ -35,6 +36,7 @@ export default function StreamActions({ hash, filename, title, id, ttid,data,opt
   const [isModalCreateFolderOpen, setIsModalCreateFolderOpen] = useState(false);
   const [rootFolders, setRootFolders] = useState<{ name: string; size: string; numberOfItems: number; numberOfFolders: number, path: string }[]>([]);
   const [targetPath, setTargetPath] = useState(""); 
+  const [seriesTitle, setSeriesTitle] = useState<string | null>(null);
   const [targetName, setTargetName] = useState(filename || title || "");
   const [newFolderName, setNewFolderName] = useState("");
   const [exists, setExists] = useState(false);
@@ -281,7 +283,7 @@ export default function StreamActions({ hash, filename, title, id, ttid,data,opt
     const timeoutId = setTimeout(() => controller.abort(), 5000);
 
     // Compute explicit absolute mounting location
-    const destinationFolder = `${targetPath}`;
+    const destinationFolder = targetPath;
 
     try {
       const response = await fetch(`${await getApiUrl(window.location.hostname)}/download`, {
@@ -292,7 +294,11 @@ export default function StreamActions({ hash, filename, title, id, ttid,data,opt
           identifier: hash,
           idx: String(id),
           path: destinationFolder,
-          name: targetName.trim() // Strip manual trailing extension string if appended
+          name: targetName.trim() ,// Strip manual trailing extension string if appended
+          title: decodeURIComponent(itemTitle) || null,
+          seriesTitle: seriesTitle || null,
+          episodeSeason: decodeURIComponent(ttid).split(":").length > 2 ? parseInt(decodeURIComponent(ttid).split(":")[1]) : null,
+          episodeNumber: decodeURIComponent(ttid).split(":").length > 2 ? parseInt(decodeURIComponent(ttid).split(":")[2]) : null
         }),
         signal: controller.signal,
       });
@@ -361,6 +367,7 @@ export default function StreamActions({ hash, filename, title, id, ttid,data,opt
     if (data && data.meta && data.meta.name && data.meta.year && data.meta.type) {
       path = `${data.meta.type === "series" ? configuration["TVShowsFolder"] : configuration["MoviesFolder"]}/${data.meta.name} (${data.meta.year.toString().split("–")[0]})`;
       if (data.meta.type === "series" && decodeURIComponent(ttid).split(":").length > 1) {
+        setSeriesTitle(data.meta.name);
         path += (decodeURIComponent(ttid).split(":")[1] != "0" ? `/Season ${decodeURIComponent(ttid).split(":")[1].padStart(2, "0")}` : "/Specials")+`/S${decodeURIComponent(ttid).split(":")[1].padStart(2, "0")}E${decodeURIComponent(ttid).split(":")[2].padStart(2, "0")} ${((data.meta.videos.filter((video: any) => (video.season !== null && video.season !== undefined) && video.season == decodeURIComponent(ttid).split(":")[1] && (video.episode !== null && video.episode !== undefined) && video.episode == decodeURIComponent(ttid).split(":")[2])[0]?.name) || "Episode")}`;
       }
     }
@@ -408,7 +415,7 @@ export default function StreamActions({ hash, filename, title, id, ttid,data,opt
             >
               {serverState === "idle" && "Download"}
               {serverState === "loading" && "Starting..."}
-              {serverState === "completed" && "Finished ✓"}
+              {serverState === "completed" && "Finished"}
               {serverState === "failed" && "Retry Download"}
               {serverState === "downloading" && "Cancel"}
               {serverState === "cancelling" && "Canceling..."}

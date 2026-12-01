@@ -1,0 +1,76 @@
+from typing import List
+
+from backend.Abstract.AbstractDBHandler import DBHandler, get_connection, close_connection, execute_query, fetch_query
+from backend.FileBasicData.FileBasicData import FileBasicData
+
+class FBDDBHandler(DBHandler):
+    def __init__(self, conn):
+        self.conn = conn
+
+    def close(self):
+        close_connection(self.conn)
+
+    def execute(self, query, params=None):
+        execute_query(self.conn, query, params)
+    
+    def fetch(self, query, params=None):
+        return fetch_query(self.conn, query, params)
+
+def add_file_basic_data(conn, file_basic_data: FileBasicData):
+    try:
+        query = """
+        INSERT INTO FileBasicData (path, ttid, title, seriesTitle, episodeSeason, episodeNumber)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """
+        params = (file_basic_data.path, file_basic_data.ttid, file_basic_data.title, file_basic_data.seriesTitle, file_basic_data.episodeSeason, file_basic_data.episodeNumber)
+        execute_query(conn, query, params)
+    except Exception as e:
+        print(f"Failed to add file basic data: {e}")
+        raise e
+    finally:
+        close_connection(conn)
+
+def get_file_basic_data(conn, path: str) -> FileBasicData | None:
+    try:
+        query = "SELECT path, ttid, title, seriesTitle, episodeSeason, episodeNumber FROM FileBasicData WHERE path = %s"
+        result = fetch_query(conn, query, (path,))
+        if result:
+           row = result[0]
+           return FileBasicData(*row)
+    except Exception as e:
+        print(f"Failed to get file basic data: {e}")
+        raise e
+    finally:
+        close_connection(conn)
+
+def delete_file_basic_data(conn, path: str):
+    try:
+        query = "DELETE FROM FileBasicData WHERE path = %s"
+        execute_query(conn, query, (path,))
+    except Exception as e:
+        print(f"Failed to delete file basic data: {e}")
+        raise e
+    finally:
+        close_connection(conn)
+
+def _descendant_pattern(path: str) -> tuple[str, str]:
+    clean_path = path.rstrip("/")
+    escaped = clean_path.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return f"{escaped}/%"
+
+
+def find_children(conn, path: str) -> List[str]:
+    try:
+        descendant_pattern = _descendant_pattern(path)
+        query = """
+            SELECT path
+            FROM FileBasicData
+            WHERE path LIKE %s ESCAPE '!'
+        """
+        result = fetch_query(conn, query, (descendant_pattern,))
+        return [row[0] for row in result] if result else []
+    except Exception as e:
+        print(f"Failed to find children of {path}: {e}")
+        raise e
+    finally:
+        close_connection(conn)

@@ -29,6 +29,7 @@ from download_serial import SerialDownloadDispatcher
 import backend.SavedMedia.SavedMediaUtils as smut
 import backend.Languages.LanguagesUtils as lut
 import backend.Counters.CountersUtils as cut
+import backend.FileBasicData.FBDUtils as fbdut
 import backend.Abstract.Responses as resp
 from Jellyfin.JellyfinActions import *
 from Plex.PlexActions import *
@@ -547,10 +548,12 @@ def _finish_cancelled_download(task_key, filename):
     checkIfDoneAndRefreshLibraries()
 
 
-def download_stream_task(identifier: str, idx: str, path: str = None, name: str = "", ttid: str = "",add: bool = True):
+def download_stream_task(identifier: str, idx: str, path: str = None, name: str = "", ttid: str = "",add: bool = True, title: str = None, seriesTitle: str = None, episodeSeason: int = None, episodeNumber: int = None):
     task_key = f"{identifier}_{idx}"
     if path is None:
         raise ValueError("The 'path' parameter cannot be None. Please provide a valid download path.")
+    if title is None:
+        raise ValueError("The 'title' parameter cannot be None. Please provide a valid title for the media.")
     if not is_path_within_configured_roots(path):
         raise PermissionError(f"Access to the specified path '{path}' is not allowed. It must be within the configured media roots.")
     if add:
@@ -560,7 +563,8 @@ def download_stream_task(identifier: str, idx: str, path: str = None, name: str 
         
     print(f"Initiating download task for {task_key} with path: {path} and name: {name}\n")
     url = f"http://127.0.0.1:11470/{identifier}/{idx}?external=1&download=1"
-    filename = os.path.join(path, name if bool(Path(name).suffix) else name + ".mp4" if name else os.path.join(path, task_key + ".mp4"))
+    target = (name if Path(name).suffix else f"{name}.mp4") if name else f"{task_key}.mp4"
+    filename = os.path.join(path, target)
     
     try:
         os.makedirs(path, exist_ok=True)
@@ -608,7 +612,7 @@ def download_stream_task(identifier: str, idx: str, path: str = None, name: str 
                             _update_download_record(task_key, progress=percentage)
                     f.flush()
                     os.fsync(f.fileno())
-                                    
+                    addBasicMediaDataOnSuccessfulDownload(unquote(ttid),filename,title,seriesTitle,episodeSeason,episodeNumber)                
                     print(f"Download completed successfully for {task_key}")
         if _is_download_cancelled(task_key):
             print(f"Download {task_key} cancelled before completion.")
@@ -657,7 +661,7 @@ serial_download_dispatcher = SerialDownloadDispatcher(
     _discard_queued_task,
 )
 
-def enqueue_download(identifier, idx, path, name, ttid):
+def enqueue_download(identifier, idx, path, name, ttid, title=None, seriesTitle=None, episodeSeason=None, episodeNumber=None):
     """Dispatch a download using the configured mode, defaulting to parallel."""
     task_key = f"{identifier}_{idx}"
     with progress_lock:
@@ -667,23 +671,41 @@ def enqueue_download(identifier, idx, path, name, ttid):
     mode = getOptions().get("download_mode", "parallel")
     print(f"Dispatching download in {mode} mode for task {task_key}")
     if mode == "serial":
-        serial_download_dispatcher.enqueue(identifier, idx, path, name, ttid)
+        serial_download_dispatcher.enqueue(identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber)
     else:
-        enqueue_parallel_download(download_stream_task, identifier, idx, path, name, ttid)
+        enqueue_parallel_download(download_stream_task, identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber)
 
-# def batchDownloadsInitialiseAndStart(items: list):
-#     """
-#     Initializes and starts batch downloads for a list of task identifiers.
-#     """
-#     for task_id in items:
-#         with progress_lock:
-#             if task_id.get("identifier", "")+"_"+task_id.get("idx", "") in progress_store and progress_store[task_id.get("identifier", "")+"_"+task_id.get("idx", "")].get("progress", 0.0) >= 0 and progress_store[task_id.get("identifier", "")+"_"+task_id.get("idx", "")].get("progress", 0.0) < 100:
-#                 print(f"Download already in progress for {task_id}. Skipping.")
-#                 continue
-#             else:
-#                 progress_store[task_id.get("identifier", "")+"_"+task_id.get("idx", "")] = { "ttid": task_id.get("ttid", ""), "progress": 0.0 }
-#     for task in items:
-#         download_stream_task(task.get("identifier", ""), task.get("idx", ""), task.get("path", ""), task.get("name", ""), task.get("ttid", ""), add=False)
+def addBasicMediaDataOnSuccessfulDownload(ttid, filename, title, seriesTitle=None, episodeSeason=None, episodeNumber=None):
+    """
+    Adds basic media data to the system after a successful download.
+    """
+    try:
+        if not os.path.exists(filename):
+            print(f"File {filename} does not exist. Cannot add media data.")
+            return
+        if not ttid:
+            print(f"TTID is missing for {filename}. Cannot add media data.")
+            return
+        if not title:
+            print(f"Title is missing for {filename}. Cannot add media data.")
+            return
+
+        db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
+        if not db_connection_string:
+            print("DB connection string is not configured. Cannot add basic media data.")
+            return
+        fbdut.addBasicMediaData(
+            db_connection_string,
+            ttid=ttid,
+            path=filename,
+            title=title,
+            seriesTitle=seriesTitle,
+            episodeSeason=episodeSeason,
+            episodeNumber=episodeNumber,
+        )
+        print(f"Successfully added basic media data for {filename} (ttid: {ttid})")
+    except Exception as e:
+        print(f"Error adding basic media data for {filename} (ttid: {ttid}): {e}")
 
 @app.route('/download', methods=['POST'])
 def start_download():
@@ -696,19 +718,26 @@ def start_download():
     path = data.get('path', None)
     name = data.get('name', "")
     ttid = data.get('ttid', "") 
+    title = data.get('title', None)
+    seriesTitle = data.get('seriesTitle', None)
+    episodeSeason = data.get('episodeSeason', None)
+    episodeNumber = data.get('episodeNumber', None)
 
     if not identifier or not idx or not path:
         return jsonify({"error": "All of 'identifier', 'idx' and 'path' are required parameters."}), 400
     if not is_path_within_configured_roots(path):
         return jsonify({"error": "Access to the specified path is not allowed. It must be within the configured media roots."}), 403
     task_key = f"{identifier}_{idx}"
+
+    if not title:
+        return jsonify({"error": "The 'title' parameter is required for media metadata."}), 400
     
     # Check if download is already running or completed
     with progress_lock:
         if task_key in progress_store and progress_store[task_key].get("progress") >= 0 and progress_store[task_key].get("progress") < 100:
             return jsonify({"message": "Download already in progress", "task_id": task_key}), 200
 
-    enqueue_download(identifier, idx, path, name, ttid)
+    enqueue_download(identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber)
     
     return jsonify({
         "status": "Started", 
@@ -751,6 +780,11 @@ def batch_download():
         name = item.get('name', "") or item.get('filename', "") or item.get('title', "")
         ttid = item.get('ttid', "")
         folder_name = item.get('folderName', None)
+        title = item.get('title', None)
+        seriesTitle = item.get('seriesTitle', None)
+        episodeSeason = item.get('episodeSeason', None)
+        episodeNumber = item.get('episodeNumber', None)
+
         item_path = os.path.join(path, folder_name) if folder_name else path
         print(f"Preparing to download: identifier={identifier}, idx={idx}, name={name}, ttid={ttid}, path={item_path}\n")
         
@@ -773,7 +807,7 @@ def batch_download():
         local_task_ids.append({"identifier": identifier, "idx": str(idx),"path": item_path, "name": name, "ttid": ttid})
         with batch_progress_lock:
             batch_progress_store.append(task_key)
-        enqueue_download(identifier, str(idx), item_path, name, ttid)
+        enqueue_download(identifier, str(idx), item_path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber)
         task_ids.append(task_key)
 
     # batchDownloadsInitialiseAndStart(local_task_ids)
@@ -1557,11 +1591,25 @@ def delete_folder():
             return jsonify({"error": "Cannot delete protected folder"}), 403
         if not os.path.exists(folder_path):
             return jsonify({"error": "Folder not found"}), 404
-
+        db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
+        if not db_connection_string:
+            return jsonify(resp.error_response("DB connection string is not configured")), 500 
         if os.path.isdir(folder_path) and not os.listdir(folder_path):
+            try:
+                children = fbdut.findChildren(db_connection_string, folder_path)
+                for child in children:
+                    fbdut.deleteBasicMediaData(db_connection_string, child)
+            except Exception as e:
+                return jsonify({"error": f"Failed to delete folder from database: {str(e)}"}), 500
             os.rmdir(folder_path)  # Only works for empty directories
             return jsonify({"message": "Folder deleted successfully"}), 200
         elif os.path.isdir(folder_path):
+            try:
+                children = fbdut.findChildren(db_connection_string, folder_path)
+                for child in children:
+                    fbdut.deleteBasicMediaData(db_connection_string, child)
+            except Exception as e:
+                return jsonify({"error": f"Failed to delete folder from database: {str(e)}"}), 500
             shutil.rmtree(folder_path)  # Recursively delete non-empty directories
             return jsonify({"message": "Folder and its contents deleted successfully"}), 200
         else:
@@ -1589,8 +1637,12 @@ def delete_file():
     full_file_path = file_path
     if not os.path.exists(full_file_path):
         return jsonify({"error": "File not found"}), 404
-
+    db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
+    if not db_connection_string:
+        return jsonify(resp.error_response("DB connection string is not configured")), 500 
     try:
+        if (fbdut.exists(db_connection_string, full_file_path)):
+            fbdut.deleteBasicMediaData(db_connection_string, full_file_path)
         os.remove(full_file_path)
         return jsonify({"message": "File deleted successfully"}), 200
     except OSError as e:
@@ -2576,7 +2628,7 @@ def performActionNoErrors(action, *args, **kwargs):
         result = action(db_connection_string, *args, **kwargs)
         print(f"Action performed successfully: {(action.__name__)} {" with result: " + str(result) if result is not None else ""}")
     except Exception as e:
-        pass
+        print(f"Error performing action {(action.__name__)}: {str(e)}")
 
 def performAction(action, *args, **kwargs):
     db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
