@@ -417,7 +417,6 @@ export default function DownloadsPage() {
                     {(type === "series") && 
                       <Link
                         href={handleNavigation(displayName, ttid, type)}
-                        onClick={(e) => e.preventDefault()}
                         // --- FIXED: Removed 'truncate', added 'break-words' and 'whitespace-normal' so long titles wrap nicely ---
                         className="text-left w-fit cursor-pointer text-xs text-zinc-400 hover:text-blue-400 hover:underline transition-colors block break-words whitespace-normal max-w-full leading-snug"
                       >

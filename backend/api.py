@@ -23,6 +23,7 @@ from urllib.parse import unquote
 from dotenv import load_dotenv, set_key
 import chardet
 import hashlib
+from backend.Redis.RedisActions import RedisJSONList, RedisJSONMap
 from download_parallel import enqueue_download as enqueue_parallel_download
 from download_serial import SerialDownloadDispatcher
 import backend.SavedMedia.SavedMediaUtils as smut
@@ -94,17 +95,18 @@ refresh_all_environment_variables()
 # Global dictionary to keep track of download progress
 # Format: { "identifier_idx": percentage_float }
 # progress_store = {"dbf2bf8259fcce3c74040f24416b8dad6fbeadf3_5": {"ttid": "tt6741278:2:4", "progress": 12.0},"dbf2bf8259fcce3c74040f24416b8dad6fbeadf3_6": {"ttid": "tt6741278:2:5", "progress": 100},"fc72b75b1275cc5a93f638c552da62d90f9b2853_2": {"ttid": "tt11198330:3:3", "progress": -2.0},"a3882ea6609c0332594ddce04bc462a8c1955574_2": {"ttid": "tt17490712", "progress": 100}}
-progress_store = {}
+progress_store = RedisJSONMap("progress_store")
+download_cancel_requests = RedisJSONMap("download_cancel_requests")
 # batch_progress_store = ["dbf2bf8259fcce3c74040f24416b8dad6fbeadf3_5"]
 
-batch_progress_store = []
-archive_jobs = {}
+batch_progress_store = RedisJSONList("batch_progress_store")
+archive_jobs = RedisJSONMap("archive_jobs")
 # archive_jobs = {"1": {"status": "pending", "progress": 7.0, "total_bytes": 10485760, "processed_bytes": 5242880, "folder_name": "/tmp/archive_1.zip", "error": "hi"}}
 
 # Create a thread lock to ensure safe cross-talk between Flask routes and download threads
-progress_lock = Lock()
-batch_progress_lock = Lock()
-archive_jobs_lock = Lock()
+progress_lock = threading.RLock()
+batch_progress_lock = threading.RLock()
+archive_jobs_lock = threading.RLock()
 ARCHIVE_JOB_TTL_SECONDS = 3600
 ARCHIVE_CHUNK_SIZE = 1024 * 1024
 
@@ -512,6 +514,39 @@ def get_configured_media_folder(configuration_key, default_name):
     return folder_name
 
 
+def _update_download_record(task_key, **updates):
+    with progress_lock:
+        if task_key not in progress_store:
+            progress_store[task_key] = updates
+            return
+
+        task = progress_store[task_key]
+        for field, value in updates.items():
+            task[field] = value
+
+
+def _is_download_cancelled(task_key):
+    with progress_lock:
+        return (
+            download_cancel_requests.get(task_key, False)
+            or progress_store.get(task_key, {}).get("progress") == -1.0
+        )
+
+
+def _finish_cancelled_download(task_key, filename):
+    if os.path.exists(filename):
+        os.remove(filename)
+
+    with progress_lock:
+        progress_store.pop(task_key, None)
+        download_cancel_requests.pop(task_key, None)
+        with batch_progress_lock:
+            if task_key in batch_progress_store:
+                batch_progress_store.remove(task_key)
+
+    checkIfDoneAndRefreshLibraries()
+
+
 def download_stream_task(identifier: str, idx: str, path: str = None, name: str = "", ttid: str = "",add: bool = True):
     task_key = f"{identifier}_{idx}"
     if path is None:
@@ -520,7 +555,8 @@ def download_stream_task(identifier: str, idx: str, path: str = None, name: str 
         raise PermissionError(f"Access to the specified path '{path}' is not allowed. It must be within the configured media roots.")
     if add:
         with progress_lock:
-            progress_store[task_key] = { "ttid": ttid, "progress": 0.0 }
+            download_cancel_requests.pop(task_key, None)
+        _update_download_record(task_key, ttid=ttid, progress=0.0)
         
     print(f"Initiating download task for {task_key} with path: {path} and name: {name}\n")
     url = f"http://127.0.0.1:11470/{identifier}/{idx}?external=1&download=1"
@@ -539,18 +575,10 @@ def download_stream_task(identifier: str, idx: str, path: str = None, name: str 
                     # Balanced chunk size gives Flask breathing room to process requests under the GIL
                     for chunk in response.iter_content(chunk_size=32768): 
                         # Read the state safely under a lock window
-                        with progress_lock:
-                            is_canceled = progress_store.get(task_key, {}).get("progress") == -1.0
-                        
-                        if is_canceled:
+                        if _is_download_cancelled(task_key):
                             print(f"Download {task_key} cancelled mid-flight (No content length).")
                             f.close()
-                            if os.path.exists(filename): os.remove(filename)
-                            with progress_lock:
-                                progress_store.pop(task_key, None)  # Clean up cancelled task
-                                with batch_progress_lock:
-                                    if task_key in batch_progress_store: batch_progress_store.remove(task_key)
-                            checkIfDoneAndRefreshLibraries()
+                            _finish_cancelled_download(task_key, filename)
                             return 
 
                         if chunk:
@@ -567,35 +595,33 @@ def download_stream_task(identifier: str, idx: str, path: str = None, name: str 
                     
                     # Reduced from 128KB to 32KB to create frequent cancellation checks
                     for chunk in response.iter_content(chunk_size=32768):
-                        with progress_lock: # Debugging: Print current progress store state
-                            is_canceled = progress_store.get(task_key, {}).get("progress") == -1.0
-                            
-                        if is_canceled:
+                        if _is_download_cancelled(task_key):
                             print(f"Download {task_key} cancelled mid-flight.")
                             f.close()
-                            if os.path.exists(filename): os.remove(filename)
-                            with progress_lock:
-                                progress_store.pop(task_key, None)  # Clean up cancelled task
-                                with batch_progress_lock:
-                                    if task_key in batch_progress_store: batch_progress_store.remove(task_key)
-                            checkIfDoneAndRefreshLibraries()
+                            _finish_cancelled_download(task_key, filename)
                             return 
 
                         if chunk:
                             f.write(chunk)
                             downloaded_bytes += len(chunk)
                             percentage = round((downloaded_bytes / total_size) * 100, 2)
-                            
-                            with progress_lock:
-                                # Verify it wasn't canceled during the write execution cycle
-                                if progress_store.get(task_key, {}).get("progress") != -1.0:
-                                    progress_store[task_key] = { "ttid": ttid, "progress": percentage }
+                            _update_download_record(task_key, progress=percentage)
                     f.flush()
                     os.fsync(f.fileno())
                                     
                     print(f"Download completed successfully for {task_key}")
+        if _is_download_cancelled(task_key):
+            print(f"Download {task_key} cancelled before completion.")
+            _finish_cancelled_download(task_key, filename)
+            return
+
         with progress_lock:
-            progress_store[task_key] = { "ttid": ttid, "progress": 100.0 }
+            _update_download_record(task_key, progress=100.0)
+        if _is_download_cancelled(task_key):
+            print(f"Download {task_key} cancelled before completion.")
+            _finish_cancelled_download(task_key, filename)
+            return
+
         auto_download = getOptions().get("auto_download_subs", False)
         print(f"Auto-download subtitles setting is {'enabled' if auto_download else 'disabled'}.")
         if auto_download:
@@ -603,28 +629,24 @@ def download_stream_task(identifier: str, idx: str, path: str = None, name: str 
         checkIfDoneAndRefreshLibraries()  # Refresh libraries after download completion
 
     except Exception as e:
-        with progress_lock:
-            current_progress = progress_store.get(task_key, {}).get("progress")
-        
-        # FIX: Only treat as an error if it wasn't deliberately stopped by the user
-        if current_progress != -1.0:
+        if _is_download_cancelled(task_key):
+            _finish_cancelled_download(task_key, filename)
+            return
+        else:
             print(f"Error downloading {task_key}: {e}")
+            _update_download_record(task_key, ttid=ttid, progress=-2.0)
             with progress_lock:
-                # Do NOT pop instantly; let the frontend read the failure status safely first
-                progress_store[task_key] = { "ttid": ttid, "progress": -2.0 } 
+                download_cancel_requests.pop(task_key, None)
         
         checkIfDoneAndRefreshLibraries()
         if os.path.exists(filename):
             try: os.remove(filename)
             except: pass
 
-def _is_download_cancelled(task_key):
-    with progress_lock:
-        return progress_store.get(task_key, {}).get("progress") == -1.0
-
 def _discard_queued_task(task_key):
     with progress_lock:
         progress_store.pop(task_key, None)
+        download_cancel_requests.pop(task_key, None)
     with batch_progress_lock:
         if task_key in batch_progress_store:
             batch_progress_store.remove(task_key)
@@ -639,7 +661,8 @@ def enqueue_download(identifier, idx, path, name, ttid):
     """Dispatch a download using the configured mode, defaulting to parallel."""
     task_key = f"{identifier}_{idx}"
     with progress_lock:
-        progress_store[task_key] = {"ttid": ttid, "progress": 0.0}
+        download_cancel_requests.pop(task_key, None)
+        _update_download_record(task_key, ttid=ttid, progress=0.0)
 
     mode = getOptions().get("download_mode", "parallel")
     print(f"Dispatching download in {mode} mode for task {task_key}")
@@ -1041,9 +1064,11 @@ def cancel_download():
 
     with progress_lock:
         if task_key in progress_store:
-            # Force target key state cancellation status immediately
-            progress_store[task_key] = { "ttid": progress_store[task_key].get("ttid"), "progress": -1.0 }
-            return jsonify({"message": "Download cancellation verified.", "task_id": task_key}), 200
+            current_progress = progress_store[task_key].get("progress", 0.0)
+            if current_progress in (100.0, -2.0):
+                return jsonify({"message": "Download is no longer active.", "task_id": task_key}), 200
+            download_cancel_requests[task_key] = True
+            return jsonify({"message": "Download cancellation requested.", "task_id": task_key}), 200
         
     return jsonify({"error": "Task active reference track not found."}), 404
 
@@ -1063,11 +1088,10 @@ def cancel_batch_download():
     with progress_lock:
         for task_key in task_ids:
             if task_key in progress_store:
-                # Flag the target task status to -1.0 so the download thread halts immediately
-                progress_store[task_key] = { 
-                    "ttid": progress_store[task_key].get("ttid", ""), 
-                    "progress": -1.0 
-                }
+                current_progress = progress_store[task_key].get("progress", 0.0)
+                if current_progress in (100.0, -2.0):
+                    continue
+                download_cancel_requests[task_key] = True
                 cancelled_tasks.append(task_key)
 
     return jsonify({
@@ -1087,17 +1111,25 @@ def get_progress(identifier, idx):
         if task_key not in progress_store:
             return jsonify({"progress": 0.0, "status": "Not started or task not found"}), 404
     with progress_lock:
-        current_progress = progress_store[task_key]
-        print(f"Queried progress for {task_key}: {current_progress}")  # Debugging: Print current progress state
-    if current_progress.get("progress") == -1.0 or current_progress.get("progress") == -2.0:
+        current_progress = progress_store[task_key].to_dict()  # Safely convert to a standard dictionary for JSON serialization
+        print(f"Queried progress for {task_key}: {current_progress.get('progress', 'Not found')}")  # Debugging: Print current progress state
+        cancellation_requested = download_cancel_requests.get(task_key, False)
+    if cancellation_requested or current_progress.get("progress") == -1.0:
+        return jsonify({
+            "progress": current_progress.get("progress", 0.0),
+            "status": "Cancelling"
+        }), 200
+    if current_progress.get("progress") == -2.0:
         with progress_lock:
-            progress_store.pop(task_key, None) # Clean up cancelled or failed task
+            progress_store.pop(task_key, None) # Clean up failed task
+            download_cancel_requests.pop(task_key, None)
             with batch_progress_lock:
                 if task_key in batch_progress_store: batch_progress_store.remove(task_key)
         return jsonify({"progress": 0.0, "status": "Failed"}), 500
     elif current_progress.get("progress") == 100.0:
         with progress_lock:
             progress_store.pop(task_key, None) # Clean up completed task
+            download_cancel_requests.pop(task_key, None)
             with batch_progress_lock:
                 if task_key in batch_progress_store: batch_progress_store.remove(task_key)
         return jsonify({"progress": 100.0, "status": "Completed"}), 200
@@ -1131,13 +1163,14 @@ def get_batch_progress():
                     found_in_store_count += 1
                     task_val = progress_store[task_id].get("progress", 0.0)
                     
-                    if task_val == -1.0:
+                    if download_cancel_requests.get(task_id, False) or task_val == -1.0:
                         cancelled_count += 1
                     elif task_val == -2.0:
                         failed_count += 1
                         # Force active count increments even for failed items so we can capture individual failure ticks
                         with progress_lock:
                             progress_store.pop(task_id, None)
+                            download_cancel_requests.pop(task_id, None)
                             with batch_progress_lock:
                                 if task_id in batch_progress_store: batch_progress_store.remove(task_id)
                         active_count += 1 
@@ -1159,17 +1192,21 @@ def get_batch_progress():
         if cancelled_count == found_in_store_count:
             return jsonify({"progress": 0.0, "status": "Cancelled"}), 200
 
+        if cancelled_count and completed_count + cancelled_count == found_in_store_count:
+            return jsonify({"progress": 0.0, "status": "Cancelled"}), 200
+
         # 3. Check if *every single remaining item* crashed hard organically
         if failed_count == found_in_store_count:
             with progress_lock:
                 for task_id in task_ids: 
                     progress_store.pop(task_id, None)
+                    download_cancel_requests.pop(task_id, None)
                     with batch_progress_lock:
                         if task_id in batch_progress_store: batch_progress_store.remove(task_id)
             return jsonify({"progress": 0.0, "status": "Failed"}), 500
 
         # 4. Compute true average math safely
-        divisor = active_count - cancelled_count - failed_count
+        divisor = active_count - failed_count
         total_progress = round(accumulated_progress / divisor, 2) if divisor > 0 else 0.0
 
         # 5. Check if everything currently tracked in memory has completed successfully
@@ -1177,6 +1214,7 @@ def get_batch_progress():
             with progress_lock:
                 for task_id in task_ids:
                     progress_store.pop(task_id, None) 
+                    download_cancel_requests.pop(task_id, None)
                     with batch_progress_lock:
                         if task_id in batch_progress_store: batch_progress_store.remove(task_id)
             return jsonify({"progress": 100.0, "status": "Completed"}), 200
@@ -1195,7 +1233,7 @@ def get_batch_progress():
 def get_progress_store():
     try:
         with progress_lock:
-            return jsonify(progress_store), 200
+            return jsonify(progress_store.to_dict()), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -1204,6 +1242,7 @@ def clear_progress_store():
     with progress_lock:
         cleared_count = len(progress_store)
         progress_store.clear()
+        download_cancel_requests.clear()
     print(f"Cleared {cleared_count} download progress store entries")
     return jsonify({"status": "Progress store cleared", "cleared": cleared_count}), 200
 
@@ -1216,7 +1255,7 @@ def get_batch_progress_store():
             with progress_lock:
             # Filter the dictionary
                 filtered_store = {
-                    task_id: data for task_id, data in progress_store.items() if task_id in batch_ids
+                task_id: dict(data) for task_id, data in progress_store.items() if task_id in batch_ids
                 }
         return jsonify(filtered_store), 200
     except Exception as e:

@@ -294,7 +294,25 @@ export default async function ItemPage({ params, searchParams }: Props) {
       }
     };
 
+    const getProgressData = (itemData: any) => {
+      if (!itemData) return { progress: 0.0, status: "Not started or task not found" };
+      const progress = itemData.progress ?? 0.0;
+      switch (itemData.progress) {
+        case (-1.0 || -2.0):
+          return { progress, status: "Failed" };
+        case 100.0:
+          return { progress, status: "Completed" };
+        default:
+          return { progress, status: "Downloading" };
+      }
+    };
+
     const streams = Array.isArray(data?.streams) ? data.streams : [];
+    let progressStore : Record<string, any> = {};
+    const res = await fetch(`${ await getApiUrl(host)}/getProgressStore`);
+    if (res.ok) {
+      progressStore = await res.json();
+    }
     const streamsWithProgress = await Promise.all(
       streams.sort((a: any, b: any) => {
       const rankA = qualityPriority[a.name] ?? 999;
@@ -317,8 +335,8 @@ export default async function ItemPage({ params, searchParams }: Props) {
       const filename = s.behaviorHints?.filename || "";
       const data = s.progressData;
       try {
-        const res = await fetch(`${ await getApiUrl(host)}/progress/${infoHash}/${s.fileIdx}`);
-        const progressData = res.ok ? await res.json() : { progress: 0.0, status: "Not started or task not found" };
+        const itemData = progressStore[infoHash+"_"+s.fileIdx];
+        const progressData = itemData ? getProgressData(itemData) : { progress: 0.0, status: "Not started or task not found" };
         return { ...s, progressData };
       } catch {
         return { ...s, progressData: { progress: 0.0, status: "Not started or task not found" } };

@@ -118,10 +118,18 @@ export default function StreamActions({ hash, filename, title, id, ttid,data,opt
     const currentLiveState = serverStateRef.current;
     try {
       const res = await fetch(`${await getApiUrl(window.location.hostname)}/progress/${hash}/${id}`);
+      if (res.status === 404 && serverStateRef.current === "cancelling") {
+        setServerState("idle");
+        setServerProgress(0);
+        if (intervalRef.current) clearInterval(intervalRef.current);
+        return;
+      }
       if (!res.ok) throw new Error("Progress unavailable");
       const data = await res.json();
 
-      if (data.status === "Downloading" && serverStateRef.current !== "cancelling") {
+      if (data.status === "Cancelling") {
+        return;
+      } else if (data.status === "Downloading" && serverStateRef.current !== "cancelling") {
         setServerState("downloading");
         if (data.progress >= 0 && data.progress <= 100) {
         setServerProgress(data.progress);
@@ -145,11 +153,8 @@ export default function StreamActions({ hash, filename, title, id, ttid,data,opt
       const stateOnFailure = serverStateRef.current;
       if (stateOnFailure !== "cancelling" && stateOnFailure !== "completed" && stateOnFailure !== "idle") {
         setServerState("failed");
-      } else if (stateOnFailure === "cancelling") {
-        setServerState("idle");
-        setServerProgress(0);
       }
-      if (intervalRef.current) clearInterval(intervalRef.current);
+      if (stateOnFailure !== "cancelling" && intervalRef.current) clearInterval(intervalRef.current);
     }
   };
   const openSelectionModal = async () => {
