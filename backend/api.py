@@ -2722,6 +2722,27 @@ def get_last_omdb_counter_increment_time():
         return jsonify({"error": "Key is required"}), 400
     return performAction(cut.get_last_updated_counter, counter_key=key)
 
+@app.route('/getBasicData', methods=['GET'])
+def get_basic_data():
+    path = request.args.get('path')
+    if not path:
+        return jsonify({"error": "Path is required"}), 400
+    return performAction(fbdut.getBasicMediaData, path=path)
+
+@app.route('/getBasicDataDirectParent', methods=['GET'])
+def get_basic_data_direct_parent():
+    path = request.args.get('path')
+    if not path:
+        return jsonify({"error": "Path is required"}), 400
+    return performAction(fbdut.getBasicMediaDataDirectParent, path=path)
+
+@app.route('/getBasicDataIndirectParent', methods=['GET'])
+def get_basic_data_indirect_parent():
+    path = request.args.get('path')
+    if not path:
+        return jsonify({"error": "Path is required"}), 400
+    return performAction(fbdut.getBasicMediaDataIndirectParent, path=path)
+
 if __name__ == '__main__':
     # Start the Flask app explicitly on Port 7000
     app.run(host='0.0.0.0', port=7000, debug=True)

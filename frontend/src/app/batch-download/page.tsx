@@ -831,11 +831,18 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
                     <div className={`flex p-2 items-center justify-between sm:gap-4 gap-2 ${!isCollapsed(seasonOrTorrent, seriesItem.ttid) && 'rounded-b-none'} rounded-lg border-zinc-800 hover:bg-zinc-800/60 transition-colors cursor-pointer`}
                     onClick={() => expandOrCollapse(seasonOrTorrent, seriesItem.ttid)}>
                     <div className="flex flex-col mb-2 gap-1 min-w-0">
-                    <Link className={`text-sm w-fit font-semibold text-zinc-300 mt-2  ${!isOn ? 'hover:cursor-pointer hover:text-blue-400' : ''}`} 
-                    href={!isOn ? `/series/${seriesItem.ttid}/${encodeURIComponent(seriesItem.displayName)}?season=${seasonOrTorrent}` : ''}
-                    onClick={(e) => !isOn && e.stopPropagation()} >{!isOn ? (parseInt(seasonOrTorrent.toString()) > 0 ? `Season ${seasonOrTorrent}` : 'Specials') : (typeof seasonOrTorrent === 'object' && seasonOrTorrent !== null
-                        ? seasonOrTorrent.provider + ` (${seasonOrTorrent.hash.slice(0, 8)}...)`
-                        : 'Unknown Provider')}</Link>
+                    {!isOn ? (
+                      <Link className="text-sm w-fit font-semibold text-zinc-300 mt-2 hover:cursor-pointer hover:text-blue-400" 
+                      href={`/series/${seriesItem.ttid}/${encodeURIComponent(seriesItem.displayName)}?season=${seasonOrTorrent}`} >
+                        {parseInt(seasonOrTorrent.toString()) > 0 ? `Season ${seasonOrTorrent}` : 'Specials'}
+                    </Link>
+                    ) :(
+                      <span className="text-sm w-fit font-semibold text-zinc-300 mt-2 ">
+                        {(typeof seasonOrTorrent === 'object' && seasonOrTorrent !== null
+                          ? seasonOrTorrent.provider + ` (${seasonOrTorrent.hash.slice(0, 8)}...)`
+                          : 'Unknown Provider')}
+                      </span>
+                    )}
                      <p className="text-xs text-zinc-500 font-medium mt-0.5">
                     <span className="text-white">{Array.from(checkedItems).filter((item) => !isOn ?  item.split("-")[2].split(":").slice(0,-1).join("/") === seriesItem.ttid+"/"+seasonOrTorrent   : item.split("-")[0] === (typeof seasonOrTorrent === 'object' && seasonOrTorrent !== null ? seasonOrTorrent.hash : "Hash")).length}</span> / {seriesEpisodes.filter(ep => !isOn ? ep.ttid.split(':')[1] === seasonOrTorrent : ep.infoHash === (typeof seasonOrTorrent === 'object' && seasonOrTorrent !== null ? seasonOrTorrent.hash : "Hash")).length} {seriesEpisodes.filter(ep => !isOn ? ep.ttid.split(':')[1] === seasonOrTorrent : ep.infoHash === (typeof seasonOrTorrent === 'object' && seasonOrTorrent !== null ? seasonOrTorrent.hash : "Hash")).length === 1 ? "Episode" : "Episodes"} queued
                   </p>
@@ -895,11 +902,19 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
                         </div>
                           
                         <div className="flex flex-col min-w-0">
-                          <Link className={`text-xs text-zinc-400 truncate ${isOn ? 'hover:cursor-pointer hover:text-blue-400' : ''}`} title={episodeItem.filename || episodeItem.title} 
-                            href={isOn ? `/series/${seriesItem.ttid}/${encodeURIComponent(seriesItem.displayName)}?season=${episodeItem.ttid.split(':')[1]}` : ''}
+                          {isOn ? (
+                            <Link
+                              href={`/series/${seriesItem.ttid}/${encodeURIComponent(seriesItem.displayName)}?season=${episodeItem.ttid.split(':')[1]}`}
+                              className="text-xs text-zinc-400 truncate hover:cursor-pointer hover:text-blue-400"
+                              title={episodeItem.filename || episodeItem.title}
                             >
-                            { !isOn ? `⚙️ ${episodeItem.provider || "Unknown Provider"}` : parseInt(episodeItem.ttid.split(':')[1]) > 0 ? `Season ${episodeItem.ttid.split(':')[1]}` : `Specials`}
-                          </Link>
+                              {parseInt(episodeItem.ttid.split(':')[1], 10) > 0 ? `Season ${episodeItem.ttid.split(':')[1]}` : "Specials"}
+                            </Link>
+                          ) : (
+                            <span className="text-xs text-zinc-400 truncate" title={episodeItem.filename || episodeItem.title}>
+                              {`⚙️ ${episodeItem.provider || "Unknown Provider"}`}
+                            </span>
+                          )}
                           
                           {episodeItem.episodeTitle && (
                             <Link 

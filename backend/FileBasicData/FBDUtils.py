@@ -26,6 +26,28 @@ def getBasicMediaData(db_connection_string: str, path: str) -> FileBasicData | N
     finally:
         close_connection(conn)
 
+def getBasicMediaDataDirectParent(db_connection_string: str, path: str) -> FileBasicData | None:
+
+    conn = get_connection(db_connection_string)
+    try:
+        return fbdb.get_file_basic_data_direct_parent(conn, path)
+    except Exception as e:
+        print(f"Failed to retrieve basic media data: {e}")
+        raise e
+    finally:
+        close_connection(conn)
+
+def getBasicMediaDataIndirectParent(db_connection_string: str, path: str) -> FileBasicData | None:
+
+    conn = get_connection(db_connection_string)
+    try:
+        return fbdb.get_file_basic_data_indirect_parent(conn, path)
+    except Exception as e:
+        print(f"Failed to retrieve basic media data: {e}")
+        raise e
+    finally:
+        close_connection(conn)
+
 def deleteBasicMediaData(db_connection_string: str, path: str):
 
     conn = get_connection(db_connection_string)

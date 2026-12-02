@@ -43,6 +43,44 @@ def get_file_basic_data(conn, path: str) -> FileBasicData | None:
     finally:
         close_connection(conn)
 
+def get_file_basic_data_direct_parent(conn, path: str) -> FileBasicData | None:
+    try:
+        descendant_pattern = _descendant_pattern(path)
+        indirect_descendant_pattern = _indirect_descendant_pattern(path)
+        query = """
+            SELECT path, ttid, title, seriesTitle, episodeSeason, episodeNumber
+            FROM FileBasicData
+            WHERE path LIKE %s ESCAPE '!'
+            AND path NOT LIKE %s ESCAPE '!'
+        """
+        result = fetch_query(conn, query, (descendant_pattern, indirect_descendant_pattern))
+        if result:
+            row = result[0]
+            return FileBasicData(*row)
+    except Exception as e:
+        print(f"Failed to find children of {path}: {e}")
+        raise e
+    finally:
+        close_connection(conn)
+
+def get_file_basic_data_indirect_parent(conn, path: str) -> FileBasicData | None:
+    try:
+        descendant_pattern = _descendant_pattern(path)
+        query = """
+            SELECT path, ttid, title, seriesTitle, episodeSeason, episodeNumber
+            FROM FileBasicData
+            WHERE path LIKE %s ESCAPE '!'
+        """
+        result = fetch_query(conn, query, (descendant_pattern,))
+        if result:
+            row = result[0]
+            return FileBasicData(*row)
+    except Exception as e:
+        print(f"Failed to find children of {path}: {e}")
+        raise e
+    finally:
+        close_connection(conn)
+
 def delete_file_basic_data(conn, path: str):
     try:
         query = "DELETE FROM FileBasicData WHERE path = %s"
@@ -57,6 +95,11 @@ def _descendant_pattern(path: str) -> tuple[str, str]:
     clean_path = path.rstrip("/")
     escaped = clean_path.replace("!", "!!").replace("%", "!%").replace("_", "!_")
     return f"{escaped}/%"
+
+def _indirect_descendant_pattern(path: str) -> tuple[str, str]:
+    clean_path = path.rstrip("/")
+    escaped = clean_path.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return f"{escaped}/%/%"
 
 
 def find_children(conn, path: str) -> List[str]:

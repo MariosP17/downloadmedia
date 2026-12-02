@@ -23,6 +23,15 @@ type TreeItemProps = {
   config: { [key: string]: any };
 }
 
+type BasicData = {
+  path: string;
+  ttid: string;
+  title: string;
+  seriesTitle?: string;
+  episodeSeason?: number;
+  episodeNumber?: number;
+}
+
 type ArchiveJob = {
   job_id: string;
   status: "queued" | "scanning" | "zipping" | "cancelling" | "cancelled" | "ready" | "failed";
@@ -45,14 +54,17 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
   const itemReplacedPath = itemPath.replace(config["MoviesFolder"]+"/", "").replace(config["TVShowsFolder"]+"/", "");
   const isSeasonFolder =  itemPath.toLowerCase().startsWith(config["TVShowsFolder"].toLowerCase()) && itemPath.toLowerCase().replace(config["TVShowsFolder"].toLowerCase()+"/", "").split("/").length === 2;
   const isMovie = (itemPath.toLowerCase().startsWith(config["MoviesFolder"].toLowerCase())) && (itemPath.toLowerCase().replace(config["MoviesFolder"].toLowerCase()+"/", "").split("/").length === 1 || (itemPath.toLowerCase().replace(config["MoviesFolder"].toLowerCase()+"/", "").split("/").length === 2 && isVideoExtension(cleanName)));
+  const isMovieFolder = isFolder && (itemPath.toLowerCase().startsWith(config["MoviesFolder"].toLowerCase()) && itemPath.toLowerCase().length > config["MoviesFolder"].toLowerCase().length);
+  const isMovieItem = !isFolder && (itemPath.toLowerCase().startsWith(config["MoviesFolder"].toLowerCase()) && itemPath.toLowerCase().length > config["MoviesFolder"].toLowerCase().length) && isVideoExtension(cleanName);
   const isEpisodeLength3 = !isFolder && (itemPath.toLowerCase().startsWith(config["TVShowsFolder"].toLowerCase()) && itemPath.toLowerCase().replace(config["TVShowsFolder"].toLowerCase()+"/", "").split("/").length === 3) && isVideoExtension(cleanName);
   const isEpisodeLength4 = !isFolder && (itemPath.toLowerCase().startsWith(config["TVShowsFolder"].toLowerCase()) && itemPath.toLowerCase().replace(config["TVShowsFolder"].toLowerCase()+"/", "").split("/").length === 4) && isVideoExtension(cleanName);
   const isEpisodeItem = isEpisodeLength3 || isEpisodeLength4; 
   const isEpisodeFolder = isFolder && (itemPath.toLowerCase().startsWith(config["TVShowsFolder"].toLowerCase()) && itemPath.toLowerCase().replace(config["TVShowsFolder"].toLowerCase()+"/", "").split("/").length === 3);
+  const isSeriesFolder = isFolder && (itemPath.toLowerCase().startsWith(config["TVShowsFolder"].toLowerCase()) && itemPath.toLowerCase().replace(config["TVShowsFolder"].toLowerCase()+"/", "").split("/").length === 1);
   const isMovieOrSeriesFolder = (isFolder && (
   (itemPath.toLowerCase().startsWith(config["MoviesFolder"].toLowerCase()) && itemPath.toLowerCase().length > config["MoviesFolder"].toLowerCase().length) || 
   (itemPath.toLowerCase().startsWith(config["TVShowsFolder"].toLowerCase()) && itemPath.toLowerCase().length > config["TVShowsFolder"].toLowerCase().length)
-)) || isEpisodeItem;
+)) || isEpisodeItem || isMovie;
   const type = isEpisodeItem ? "series" : itemPath.toLowerCase().startsWith(config["MoviesFolder"].toLowerCase()) ? "movie" : "series";
   const isSubtitleFile = !isFolder && (cleanName.endsWith(".srt") || cleanName.endsWith(".vtt") || cleanName.endsWith(".sub") || cleanName.endsWith(".ass") || cleanName.endsWith(".idx"));
 
@@ -526,92 +538,79 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
         console.error("Error getting ttid for media:", error);
       }
   }
-
-  async function getAndSetTtidAndNameForEpisodeItem(cleanName: string, path: string) : Promise<{ targetTtid: string; targetEpisodeName: string }> {
-    if (!episodeInfo || !isEpisodeItem) return { targetTtid: "", targetEpisodeName: "" };
-    try {
-        const replacedPath = path.replace(config["MoviesFolder"]+"/", "").replace(config["TVShowsFolder"]+"/", "");
-        const { title, year } = parseTitleAndYear(replacedPath.split("/")[0]);
-        if (!title) return { targetTtid: "", targetEpisodeName: "" };
-        const omdbUrl = `${await getApiUrl(window.location.hostname)}/getOmdbData?t=${encodeURIComponent(title)}${year ? `&y=${year}` : ""}&type=${type}${isEpisodeItem && episodeInfo ? `&season=${episodeInfo.season}&episode=${episodeInfo.episode}` : ""}`;
-        const OMDBResponse = await fetch(omdbUrl);
-        const OMDBData = await OMDBResponse.json();
-        if (!OMDBData || OMDBData.Response === "False") {
-          toast.error("Error getting ttid and name for " + cleanName);
-          return { targetTtid: "", targetEpisodeName: "" };
-        }
-        if (OMDBData.seriesID || OMDBData.EpisodeName) {
-            const season = match ? parseInt(match[1] || match[2], 10) : undefined;
-            const episode = match ? parseInt(match[3], 10) : undefined;
-            const finalttid = OMDBData.seriesID+ (season !== undefined && episode !== undefined ? `:${season}:${episode}` : "");
-          setEpisodeTtid(finalttid || "");
-          setEpisodeName(OMDBData.Title);
-          return {targetTtid: finalttid || "", targetEpisodeName: OMDBData.Title || ""};
-        }
-        return { targetTtid: "", targetEpisodeName: ""};
-      } catch (error) {
-        toast.error("Error getting ttid and name for " + cleanName);
-        console.error("Error getting ttid and name for media:", error);
-        return { targetTtid: "", targetEpisodeName: ""};
+  
+  const attemptGetBasicData =  async (path: string): Promise<BasicData> => {
+      if (isMovieItem || isEpisodeItem){
+        const basicData = await getBasicDataForItem(path);
+        return basicData;
       }
-  }
-
-  async function getAndSetTtidAndNameForEpisodeFolder(cleanName: string, path: string) : Promise<{ targetTtid: string; targetEpisodeName: string }> {
-    if (!isEpisodeFolder) return { targetTtid: "", targetEpisodeName: "" };
-    const { season, episode, name } = parseSeasonAndEpisodeAndNameFromFolderName(cleanName);
-    try {
-        const replacedPath = path.replace(config["MoviesFolder"]+"/", "").replace(config["TVShowsFolder"]+"/", "");
-        const { title, year } = parseTitleAndYear(replacedPath.split("/")[0]);
-        if (!title) return { targetTtid: "", targetEpisodeName: "" };
-        const omdbUrl = `${await getApiUrl(window.location.hostname)}/getOmdbData?t=${encodeURIComponent(title)}${year ? `&y=${year}` : ""}&type=${type}${season !== null && episode !== null ? `&season=${season}&episode=${episode}` : ""}`;
-        const OMDBResponse = await fetch(omdbUrl);
-        const OMDBData = await OMDBResponse.json();
-        if (!OMDBData || OMDBData.Response === "False") {
-          toast.error("Error getting ttid and name for " + cleanName);
-          return { targetTtid: "", targetEpisodeName: "" };
-        }
-        if (OMDBData.seriesID || OMDBData.EpisodeName) {
-            const season = match ? parseInt(match[1] || match[2], 10) : undefined;
-            const episode = match ? parseInt(match[3], 10) : undefined;
-            const finalttid = OMDBData.seriesID+ (season !== undefined && episode !== undefined ? `:${season}:${episode}` : "");
-          setEpisodeTtid(finalttid || "");
-          setEpisodeName(name || OMDBData.Title);
-          return {targetTtid: finalttid || "", targetEpisodeName: name || OMDBData.Title || ""};
-        }
-        return { targetTtid: "", targetEpisodeName: ""};
-      } catch (error) {
-        toast.error("Error getting ttid and name for " + cleanName);
-        console.error("Error getting ttid and name for media:", error);
-        return { targetTtid: "", targetEpisodeName: ""};
+      else if (isEpisodeFolder || isMovieFolder) {
+        const basicData = await getBasicDataForDirectParent(path);
+        return basicData;
       }
+      else if (isSeasonFolder || isSeriesFolder) {
+        const basicData = await getBasicDataForIndirectParent(path);
+        if (basicData && basicData.ttid) {
+          basicData.ttid = basicData.ttid.split(":")[0]; // Ensure ttid is set for indirect parent
+        }
+        return basicData;
+      }
+      return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined };
   }
+    
+    async function getBasicDataForItem(path: string): Promise<BasicData> {
+      try{
+        const ret = await fetch(`${await getApiUrl(window.location.hostname)}/getBasicData?path=${encodeURIComponent(path)}`);
+        const result = await ret.json();
+        return result.data;
+      } catch (error) {
+        console.error("Error fetching basic data for media:", error);
+        toast.error("Error fetching basic data for media.");
+        return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined };
+      }
+    }
 
-  async function navigateToMedia(cleanName: string,path: string, blank: boolean = false) {
+    async function getBasicDataForDirectParent(path: string): Promise<BasicData> {
+      try{
+        const ret = await fetch(`${await getApiUrl(window.location.hostname)}/getBasicDataDirectParent?path=${encodeURIComponent(path)}`);
+        const result = await ret.json();
+        return result.data;
+      } catch (error) {
+        console.error("Error fetching basic data for media:", error);
+        toast.error("Error fetching basic data for media.");
+        return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined };
+      }
+    }
+
+    async function getBasicDataForIndirectParent(path: string): Promise<BasicData> {
+      try{
+        const ret = await fetch(`${await getApiUrl(window.location.hostname)}/getBasicDataIndirectParent?path=${encodeURIComponent(path)}`);
+        const result = await ret.json();
+        return result.data;
+      } catch (error) {
+        console.error("Error fetching basic data for media:", error);
+        toast.error("Error fetching basic data for media.");
+        return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined };
+      }
+    }
+
+  async function navigateToMedia(path: string, blank: boolean = false) {
     if (!isMovieOrSeriesFolder || !type) return;
     setPageLoading(true);
-    const replacedPath = path.replace(config["MoviesFolder"]+"/", "").replace(config["TVShowsFolder"]+"/", "");
-    let season = isSeasonFolder ? parseInt(replacedPath.split("/")[1].match(/\d+/)?.[0] || "-1", 10) : undefined;
-    let cleanNameForTtid = isSeasonFolder || isEpisodeItem ? replacedPath.split("/")[0] : cleanName;
-    const {title, year} = parseTitleAndYear(cleanNameForTtid);
-    let targetTtid = isEpisodeItem || isEpisodeFolder ? episodeTtid : ttid;
-    let targetEpisodeName = episodeName;
     try {
-      if (targetTtid == ""){
-        if (isEpisodeItem && episodeInfo) {
-          ({targetTtid, targetEpisodeName} = await getAndSetTtidAndNameForEpisodeItem(cleanNameForTtid, path));
-        }
-        else if (isEpisodeFolder){
-          ({targetTtid, targetEpisodeName} = await getAndSetTtidAndNameForEpisodeFolder(cleanName, path));
-        }
-        else{
-          targetTtid = await getAndSetTtid(cleanNameForTtid, path);
-        }
+      const savedBasicData : BasicData = await attemptGetBasicData(path);
+      if (!savedBasicData || !savedBasicData.ttid) {
+        toast.error("Could not retrieve media data for navigation.");
+        return;
+      }
+      let url = (isSeriesFolder || isSeasonFolder) && savedBasicData.seriesTitle ? `${type}/${encodeURIComponent(savedBasicData.ttid)}/${encodeURIComponent(savedBasicData.seriesTitle)}` : `${type}/${encodeURIComponent(savedBasicData.ttid)}/${encodeURIComponent(savedBasicData.title)}`;
+      if ((isSeasonFolder) && savedBasicData.seriesTitle && savedBasicData.episodeSeason !== undefined) {
+        url += `?season=${savedBasicData.episodeSeason}`;
       }
       if (blank) {
-        window.open(`${basepath}/${type}/${encodeURIComponent(targetTtid)}/${encodeURIComponent(targetEpisodeName || title)}`+(isSeasonFolder && season!==-1 ? `?season=${season}` : ""), "_blank");
-      }
-      else {
-      window.location.href = `${basepath}/${type}/${encodeURIComponent(targetTtid)}/${encodeURIComponent(title)}`+(isSeasonFolder && season!==-1 ? `?season=${season}` : "");
+        window.open(url, "_blank");
+      } else {
+        window.location.href = url;
       }
     } finally {
       setPageLoading(false);
@@ -647,10 +646,10 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
           if (isMovieOrSeriesFolder && e.button === 1) {
             e.preventDefault();
             e.stopPropagation();
-            await navigateToMedia(cleanName, itemPath, true);
+            await navigateToMedia(itemPath, true);
           }
         }} 
-          onClick={async (e) => { isMovieOrSeriesFolder && (e.stopPropagation(), e.preventDefault(), await navigateToMedia(cleanName, itemPath)) }} className={`text-sm font-medium overflow-x-auto whitespace-nowrap scrollbar-none ${isMovieOrSeriesFolder ? "hover:text-blue-500 hover:underline cursor-pointer" : ""}`}>
+          onClick={async (e) => { isMovieOrSeriesFolder && (e.stopPropagation(), e.preventDefault(), await navigateToMedia(itemPath)) }} className={`text-sm font-medium overflow-x-auto whitespace-nowrap scrollbar-none ${isMovieOrSeriesFolder ? "hover:text-blue-500 hover:underline cursor-pointer" : ""}`}>
           {cleanName}
         </span>
         {loading && <span className="text-xs text-zinc-500 animate-pulse">loading...</span>}
