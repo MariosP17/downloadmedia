@@ -26,6 +26,7 @@ type HydratedItem = StorageItem & {
   itemType: string;
   episodeTitleWithEpisodeInfo: string;
   episodeTitle: string;
+  episodeTtid?: string;
   episodeInfo: {season: number, episode: number} | null;
   number: number;
 };
@@ -519,11 +520,22 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
       }
 
       try{
+        const filteredItems : HydratedItem[] = items.filter(item => checkedItems.has(`${item.infoHash}-${item.fileIdx}-${item.ttid}`));
+        for (const item of filteredItems) {
+          if (item.itemType === "series") {
+            const omdbRet = await fetch(`${await getApiUrl(window.location.hostname)}/getOmdbData?t=${decodeURIComponent(item.ttid).split(":")[0]}&season=${decodeURIComponent(item.ttid).split(":")[1]}&episode=${decodeURIComponent(item.ttid).split(":")[2]}`);
+            const omdbData = await omdbRet.json();
+            if (omdbData && omdbData.imdbID) {
+              item.episodeTtid = omdbData.imdbID;
+            }
+          }
+        }
         const res = await fetch(`${await getApiUrl(window.location.hostname)}/batchDownload`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            items: items.filter(item => checkedItems.has(`${item.infoHash}-${item.fileIdx}-${item.ttid}`)).map(item => ({
+            items: filteredItems.map(item =>
+              ({
               identifier: item.infoHash,
               idx: item.fileIdx,
               name: item.filename ||"Raw Stream Index Output",
@@ -532,7 +544,8 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
               title: item.itemType === "series" ? item.episodeTitle : item.displayName || null,
               seriesTitle: item.itemType === "series" ? item.displayName : null,
               episodeSeason: item.episodeInfo ? item.episodeInfo["season"] : null,
-              episodeNumber: item.episodeInfo ? item.episodeInfo["episode"] : null
+              episodeNumber: item.episodeInfo ? item.episodeInfo["episode"] : null,
+              episodeTtid: item.episodeTtid
             })),
             path: targetPath
           })

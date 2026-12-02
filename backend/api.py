@@ -30,6 +30,7 @@ import backend.SavedMedia.SavedMediaUtils as smut
 import backend.Languages.LanguagesUtils as lut
 import backend.Counters.CountersUtils as cut
 import backend.FileBasicData.FBDUtils as fbdut
+from backend.FileBasicData.FileBasicData import FileBasicData
 import backend.Abstract.Responses as resp
 from Jellyfin.JellyfinActions import *
 from Plex.PlexActions import *
@@ -548,7 +549,7 @@ def _finish_cancelled_download(task_key, filename):
     checkIfDoneAndRefreshLibraries()
 
 
-def download_stream_task(identifier: str, idx: str, path: str = None, name: str = "", ttid: str = "",add: bool = True, title: str = None, seriesTitle: str = None, episodeSeason: int = None, episodeNumber: int = None):
+def download_stream_task(identifier: str, idx: str, path: str = None, name: str = "", ttid: str = "",add: bool = True, title: str = None, seriesTitle: str = None, episodeSeason: int = None, episodeNumber: int = None, episodeTtid: str = None):
     task_key = f"{identifier}_{idx}"
     if path is None:
         raise ValueError("The 'path' parameter cannot be None. Please provide a valid download path.")
@@ -612,7 +613,7 @@ def download_stream_task(identifier: str, idx: str, path: str = None, name: str 
                             _update_download_record(task_key, progress=percentage)
                     f.flush()
                     os.fsync(f.fileno())
-                    addBasicMediaDataOnSuccessfulDownload(unquote(ttid),filename,title,seriesTitle,episodeSeason,episodeNumber)                
+                    addBasicMediaDataOnSuccessfulDownload(unquote(ttid),filename,title,seriesTitle,episodeSeason,episodeNumber,episodeTtid)                
                     print(f"Download completed successfully for {task_key}")
         if _is_download_cancelled(task_key):
             print(f"Download {task_key} cancelled before completion.")
@@ -661,7 +662,7 @@ serial_download_dispatcher = SerialDownloadDispatcher(
     _discard_queued_task,
 )
 
-def enqueue_download(identifier, idx, path, name, ttid, title=None, seriesTitle=None, episodeSeason=None, episodeNumber=None):
+def enqueue_download(identifier, idx, path, name, ttid, title=None, seriesTitle=None, episodeSeason=None, episodeNumber=None, episodeTtid=None):
     """Dispatch a download using the configured mode, defaulting to parallel."""
     task_key = f"{identifier}_{idx}"
     with progress_lock:
@@ -671,11 +672,11 @@ def enqueue_download(identifier, idx, path, name, ttid, title=None, seriesTitle=
     mode = getOptions().get("download_mode", "parallel")
     print(f"Dispatching download in {mode} mode for task {task_key}")
     if mode == "serial":
-        serial_download_dispatcher.enqueue(identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber)
+        serial_download_dispatcher.enqueue(identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber, episodeTtid=episodeTtid)
     else:
-        enqueue_parallel_download(download_stream_task, identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber)
+        enqueue_parallel_download(download_stream_task, identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber, episodeTtid=episodeTtid)
 
-def addBasicMediaDataOnSuccessfulDownload(ttid, filename, title, seriesTitle=None, episodeSeason=None, episodeNumber=None):
+def addBasicMediaDataOnSuccessfulDownload(ttid, filename, title, seriesTitle=None, episodeSeason=None, episodeNumber=None, episodeTtid=None):
     """
     Adds basic media data to the system after a successful download.
     """
@@ -696,12 +697,15 @@ def addBasicMediaDataOnSuccessfulDownload(ttid, filename, title, seriesTitle=Non
             return
         fbdut.addBasicMediaData(
             db_connection_string,
-            ttid=ttid,
-            path=filename,
-            title=title,
-            seriesTitle=seriesTitle,
-            episodeSeason=episodeSeason,
-            episodeNumber=episodeNumber,
+            FileBasicData(
+                ttid=ttid,
+                path=filename,
+                title=title,
+                seriesTitle=seriesTitle,
+                episodeSeason=episodeSeason,
+                episodeNumber=episodeNumber,
+                episodeTtid=episodeTtid
+            ),
         )
         print(f"Successfully added basic media data for {filename} (ttid: {ttid})")
     except Exception as e:
@@ -722,6 +726,7 @@ def start_download():
     seriesTitle = data.get('seriesTitle', None)
     episodeSeason = data.get('episodeSeason', None)
     episodeNumber = data.get('episodeNumber', None)
+    episodeTtid = data.get('episodeTtid', None)
 
     if not identifier or not idx or not path:
         return jsonify({"error": "All of 'identifier', 'idx' and 'path' are required parameters."}), 400
@@ -737,7 +742,7 @@ def start_download():
         if task_key in progress_store and progress_store[task_key].get("progress") >= 0 and progress_store[task_key].get("progress") < 100:
             return jsonify({"message": "Download already in progress", "task_id": task_key}), 200
 
-    enqueue_download(identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber)
+    enqueue_download(identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber, episodeTtid=episodeTtid)
     
     return jsonify({
         "status": "Started", 
@@ -784,6 +789,7 @@ def batch_download():
         seriesTitle = item.get('seriesTitle', None)
         episodeSeason = item.get('episodeSeason', None)
         episodeNumber = item.get('episodeNumber', None)
+        episodeTtid = item.get('episodeTtid', None)
 
         item_path = os.path.join(path, folder_name) if folder_name else path
         print(f"Preparing to download: identifier={identifier}, idx={idx}, name={name}, ttid={ttid}, path={item_path}\n")
@@ -807,7 +813,7 @@ def batch_download():
         local_task_ids.append({"identifier": identifier, "idx": str(idx),"path": item_path, "name": name, "ttid": ttid})
         with batch_progress_lock:
             batch_progress_store.append(task_key)
-        enqueue_download(identifier, str(idx), item_path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber)
+        enqueue_download(identifier, str(idx), item_path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber, episodeTtid=episodeTtid)
         task_ids.append(task_key)
 
     # batchDownloadsInitialiseAndStart(local_task_ids)

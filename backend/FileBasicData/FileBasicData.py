@@ -9,4 +9,5 @@ class FileBasicData:
     seriesTitle: str | None
     episodeSeason: int | None
     episodeNumber: int | None
+    episodeTtid: str | None
 

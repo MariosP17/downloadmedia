@@ -286,6 +286,21 @@ export default function StreamActions({ hash, filename, title, id, ttid,itemTitl
     const destinationFolder = targetPath;
 
     try {
+      let episodeTtid: string | null = null;
+      if (decodeURIComponent(ttid).split(":").length > 2) {
+        try{
+          const omdbRet = await fetch(`${await getApiUrl(window.location.hostname)}/getOmdbData?t=${decodeURIComponent(ttid).split(":")[0]}&season=${decodeURIComponent(ttid).split(":")[1]}&episode=${decodeURIComponent(ttid).split(":")[2]}`, {
+            method: "GET",
+            headers: { "Content-Type": "application/json" }
+          });
+          const omdbData = await omdbRet.json();
+          if (omdbData && omdbData.imdbID) {
+            episodeTtid = omdbData.imdbID;
+          }
+        } catch (error) {
+          console.error("Failed to fetch OMDB data:", error);
+        }
+      }
       const response = await fetch(`${await getApiUrl(window.location.hostname)}/download`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -298,7 +313,8 @@ export default function StreamActions({ hash, filename, title, id, ttid,itemTitl
           title: decodeURIComponent(itemTitle) || null,
           seriesTitle: seriesTitle || null,
           episodeSeason: decodeURIComponent(ttid).split(":").length > 2 ? parseInt(decodeURIComponent(ttid).split(":")[1]) : null,
-          episodeNumber: decodeURIComponent(ttid).split(":").length > 2 ? parseInt(decodeURIComponent(ttid).split(":")[2]) : null
+          episodeNumber: decodeURIComponent(ttid).split(":").length > 2 ? parseInt(decodeURIComponent(ttid).split(":")[2]) : null,
+          episodeTtid: episodeTtid
         }),
         signal: controller.signal,
       });

@@ -4,10 +4,9 @@ from backend.FileBasicData.FileBasicData import FileBasicData
 import backend.FileBasicData.FBDDBHandler as fbdb
 from backend.Abstract.AbstractDBHandler import close_connection, get_connection
 
-def addBasicMediaData(db_connection_string: str, ttid: str, path: str, title: str, seriesTitle: str = None, episodeSeason: int = None, episodeNumber: int = None):
+def addBasicMediaData(db_connection_string: str, file_basic_data: FileBasicData):
     conn = get_connection(db_connection_string)
     try:
-        file_basic_data = FileBasicData(path=path, ttid=ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber)
         fbdb.add_file_basic_data(conn, file_basic_data)
     except Exception as e:
         print(f"Failed to add basic media data: {e}")

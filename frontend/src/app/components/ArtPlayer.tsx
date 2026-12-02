@@ -10,7 +10,6 @@ interface ArtPlayerProps {
     videopath: string;
     name: string;
     type: string;
-    episodeInfo?: { season: number; episode: number };
     opts: Record<string, any>
 }
 
@@ -28,79 +27,46 @@ type SubtitleResponse = {
 };
 
 
-export default function ArtPlayerPlayer({ videopath, name, type, episodeInfo,opts }: ArtPlayerProps) {
+export default function ArtPlayerPlayer({ videopath, name, type,opts }: ArtPlayerProps) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const isPhone = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
     const playerRef = useRef<Artplayer | null>(null);
     const subtitleDelayRef = useRef(0);
     const [loading, setLoading] = useState(true);
 
-     async function getName(cleanName: string, path: string) : Promise<string | undefined> {
+     async function getName(path: string) : Promise<string | undefined> {
         try {
-            const { title, year } = parseTitleAndYear(name);
-            if (!title) return undefined;
-            const omdbUrl = `${await getApiUrl(window.location.hostname)}/getOmdbData?t=${encodeURIComponent(title)}${year ? `&y=${year}` : ""}&type=${type}&season=${episodeInfo?.season}&episode=${episodeInfo?.episode}`;
-            const OMDBResponse = await fetch(omdbUrl);
-            const OMDBData = await OMDBResponse.json();
-            if (!OMDBData || OMDBData.Response === "False") {
-              toast.error("Error getting ttid and title for " + cleanName);
-              return undefined;
+            const ret = await fetch(`${await getApiUrl(window.location.hostname)}/getBasicData?path=${encodeURIComponent(path)}`);
+            if (!ret.ok) {
+                throw new Error(`HTTP error! status: ${ret.status}`);
             }
-            if (OMDBData.seriesID && OMDBData.Title) {
-              return OMDBData.Title ;
+            const result = await ret.json();
+            if (result && result.data && result.data.title) {
+                return result.data.title;
             }
-            else {
-                toast.error("Error getting ttid and title for " + cleanName);
-                return undefined;
-            }
+            return undefined;
         } catch (error) {
-        toast.error("Error getting ttid and title for " + cleanName);
-        console.error("Error getting ttid and title for media:", error);
+        toast.error("Error getting title for " + path);
+        console.error("Error getting title for media:", error);
         return undefined;
         }
     }
 
-    function parseTitleAndYear(input: string): { title: string; year: string | null } {
-    // Matches optional '(' or '[', followed by 19xx/20xx, followed by optional ')' or ']'
-    const yearPattern = /[([]?\b((?:19|20)\d{2})\b[)\]]?/;
-
-    const match = input.match(yearPattern);
-
-    if (!match) {
-      return {
-        title: input.trim(),
-        year: null,
-      };
+  const getEpisodeName =async (): Promise<string | undefined> => {
+    const title = await getName(videopath);
+    if ( title === undefined) {
+        console.error("Episode name is undefined. Cannot fetch episode name.");
+        toast.error("Episode name is undefined. Cannot fetch episode name.");
+        return undefined;
     }
-
-    const year = match[1]; // Captured 4-digit year
-
-    const title = input
-      .replace(match[0], "") // Removes the year along with its surrounding brackets/parentheses
-      .replace(/[._]/g, " ") // Converts dots/underscores to spaces (common in scene releases)
-      .replace(/\s+/g, " ")  // Collapses leftover multi-spaces into a single space
-      .trim();
-
-    return { title, year };
-  }
-
-  const getEpisodeName =async (episodeInfo?: { season: number; episode: number }): Promise<string | undefined> => {
-    if (episodeInfo?.season !== undefined && episodeInfo?.episode !== undefined) {
-        const title = await getName(name.replace(/\s*\(\d{4}\).*$/, ""), videopath);
-        if ( title === undefined) {
-            console.error("Episode name is undefined. Cannot fetch episode name.");
-            toast.error("Episode name is undefined. Cannot fetch episode name.");
-            return undefined;
-        }
-        return title;
-      }
+    return title;
   };
 
     const getUrl = async (apiUrl: string) => {
         if (!isPhone) {
             return `${apiUrl}/stream?filePath=${encodeURIComponent(videopath)}`;
         } else {
-            const MovieOrEpisodeName = type === "movie" ? name.replace(/\s*\(\d{4}\).*$/, "") : await getEpisodeName(episodeInfo);
+            const MovieOrEpisodeName = type === "movie" ? name.replace(/\s*\(\d{4}\).*$/, "") : await getEpisodeName();
             if (!MovieOrEpisodeName) {
                 toast.error("Movie or Episode name is not provided");
                 console.error("Movie or Episode name is not provided");

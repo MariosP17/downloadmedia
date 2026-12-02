@@ -30,6 +30,7 @@ type BasicData = {
   seriesTitle?: string;
   episodeSeason?: number;
   episodeNumber?: number;
+  episodeTtid?: string;
 }
 
 type ArchiveJob = {
@@ -80,9 +81,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
   const [isMenuReady, setIsMenuReady] = useState(false);
   const [archiveJob, setArchiveJob] = useState<ArchiveJob | null>(null);
   const [isSubsModalOpen, setSubsModalOpen] = useState(false);
-  const [ttid, setTtid] = useState("");
-  const [episodeTtid, setEpisodeTtid] = useState("");
-  const [episodeName, setEpisodeName] = useState<string | undefined>(undefined);
+  const [uniqueTtid, setUniqueTtid] = useState("");
   const [options, setOptions] = useState<{ [key: string]: any }[]>(opts);
   const [configuration, setConfiguration] = useState(config);
   const [folderSize, setFolderSize] = useState<string>(size);
@@ -510,28 +509,16 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
     return { title, year };
   }
 
-  async function getAndSetTtid(cleanName: string, path: string)  {
+  async function getUniqueTtid(path: string)  {
     try {
-        const replacedPath = path.replace(config["MoviesFolder"]+"/", "").replace(config["TVShowsFolder"]+"/", "");
-        const { season, episode, name } = parseSeasonAndEpisodeAndNameFromFolderName(cleanName);
-        const { title, year } = parseTitleAndYear(isSeasonFolder || isEpisodeItem ? replacedPath.split("/")[0] : isMovie ? replacedPath.split("/")[0] : isEpisodeFolder ? replacedPath.split("/")[0] : cleanName);
-        if (!title) return;
-        const omdbUrl = `${await getApiUrl(window.location.hostname)}/getOmdbData?t=${encodeURIComponent(title)}${year ? `&y=${year}` : ""}&type=${type}${isEpisodeItem && episodeInfo ? `&season=${episodeInfo.season}&episode=${episodeInfo.episode}` : isEpisodeFolder && season !== null && episode !== null ? `&season=${season}&episode=${episode}` : ""}`;
-        const OMDBResponse = await fetch(omdbUrl);
-        const OMDBData = await OMDBResponse.json();
-        if (!OMDBData || OMDBData.Response === "False") {
-          toast.error("Error getting ttid for " + cleanName);
-          return;
-        }
-        if (OMDBData.imdbID) {
-          setTtid(OMDBData.imdbID);
-          if ((isEpisodeItem && episodeInfo) || (isEpisodeFolder && season !== null && episode !== null) && OMDBData.seriesID) {
-            setEpisodeTtid(OMDBData.seriesID+ `:${episodeInfo?.season || season}:${episodeInfo?.episode || episode}`);
-          }
-          if ((isEpisodeItem || isEpisodeFolder) && (name || OMDBData.Title)) {
-            setEpisodeName(name || OMDBData.Title);
-          }
-          return OMDBData.imdbID;
+        const basicData : BasicData = await attemptGetBasicData(path);
+        if (basicData && basicData.episodeTtid) {
+          return basicData.episodeTtid;
+        } else if (basicData && basicData.ttid) {
+          return basicData.ttid;
+        } else {
+          toast.error("Could not retrieve ttid for " + cleanName);
+          return null;
         }
       } catch (error) {
         toast.error("Error getting ttid for " + cleanName);
@@ -555,7 +542,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
         }
         return basicData;
       }
-      return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined };
+      return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined, episodeTtid: undefined };
   }
     
     async function getBasicDataForItem(path: string): Promise<BasicData> {
@@ -566,7 +553,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
       } catch (error) {
         console.error("Error fetching basic data for media:", error);
         toast.error("Error fetching basic data for media.");
-        return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined };
+        return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined, episodeTtid: undefined };
       }
     }
 
@@ -578,7 +565,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
       } catch (error) {
         console.error("Error fetching basic data for media:", error);
         toast.error("Error fetching basic data for media.");
-        return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined };
+        return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined, episodeTtid: undefined };
       }
     }
 
@@ -590,7 +577,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
       } catch (error) {
         console.error("Error fetching basic data for media:", error);
         toast.error("Error fetching basic data for media.");
-        return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined };
+        return { path, ttid: "", title: "", seriesTitle: undefined, episodeSeason: undefined, episodeNumber: undefined, episodeTtid: undefined };
       }
     }
 
@@ -713,13 +700,15 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
               {(isMovie || isEpisodeItem || isEpisodeFolder) && (
                 <button
                   onClick={async(e) => {
-                    let targetTtid = ttid;
                     setPageLoading(true);
                     try{
                     setIsMenuOpen(false);
-                    if (targetTtid == "") {
-                      targetTtid = await getAndSetTtid(cleanNameWithoutExtension, itemPath);
+                    const uniqueTtid = await getUniqueTtid(itemPath);
+                    if (!uniqueTtid) {
+                      toast.error("Could not retrieve unique ttid for subtitles.");
+                      return;
                     }
+                    setUniqueTtid(uniqueTtid);
                     setSubsModalOpen(true);
                     } catch (error) {
                       console.error(error);
@@ -933,7 +922,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
         <SubsModal
           pathname={itemPath}
           replacedPath={itemPath.replace(config["MoviesFolder"]+"/", "").replace(config["TVShowsFolder"]+"/", "")}
-          ttid={ttid}
+          ttid={uniqueTtid}
           onClose={() => setSubsModalOpen(false)}
           onChanged={() => {
             if (isEpisodeItem || isVideoExtension(cleanName)) {
@@ -971,7 +960,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
               </button>
             </div>
             <div className="mb-4"></div>
-              <ArtPlayer videopath={itemPath} name={itemReplacedPath.split("/").filter((s) => s.length > 0)[0]} type={type} episodeInfo={episodeInfo} opts={options} />
+              <ArtPlayer videopath={itemPath} name={itemReplacedPath.split("/").filter((s) => s.length > 0)[0]} type={type} opts={options} />
             </div>
           </div>
       )}
