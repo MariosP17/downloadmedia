@@ -132,18 +132,7 @@ const normalizeSeasons = async (data: any) => {
   return normalized.sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
 };
 
-async function MediaInfo({ data, id }: { data: any; id: string }) {
-  
-  async function getMovieOmdbData() {
-    const headersList = await headers();
-    const host = headersList.get("host")?.split(":")[0] || "localhost";
-    const omdbUrl = `${await getApiUrl(host)}/getOmdbData?t=${encodeURIComponent(data.imdb_id)}`;
-    const omdbData = await fetch(omdbUrl)
-    if (!omdbData.ok) {
-      throw new Error((await omdbData.json()).error || "Failed to fetch OMDB data");
-    }
-    return omdbData.json();
-  }
+async function MediaInfo({ data, omdbData, id }: { data: any; omdbData?: any, id: string }) {
 
   const headersList = await headers();
   const host = headersList.get("host")?.split(":")[0] || "localhost";
@@ -153,19 +142,6 @@ async function MediaInfo({ data, id }: { data: any; id: string }) {
   const decodedId = decodeURIComponent(id);
   const type = data.type || data.mediaType || data.category;
   const episodeData = type==="movie" ? null : data.videos.filter((v: any) => v.id == decodedId)[0];
-  let omdbData = null;
-  if (episodeData){
-    try {
-      const omdbUrl = `${await getApiUrl(host)}/getOmdbData?t=${data.imdb_id}&season=${episodeData.season}&episode=${episodeData.episode}`;
-      const omdbret = await fetch(omdbUrl)
-      if (!omdbret.ok) {
-        throw new Error((await omdbret.json()).error || "Failed to fetch OMDB data");
-      }
-      omdbData = await omdbret.json();
-    } catch (error) {
-      console.error("Error fetching OMDB data:", error);
-    }
-  }
   const posterUrl = episodeData ? episodeData.thumbnail || episodeData.poster || null : data.poster || data.posterUrl || null;
   const name = (data.name || data.title || data.originalTitle || data.originalName || "Unknown Title");
   const episodeName = episodeData ? (episodeData.name || episodeData.title || episodeData.originalTitle || episodeData.originalName || "Unknown Episode Title") : null;
@@ -182,7 +158,6 @@ async function MediaInfo({ data, id }: { data: any; id: string }) {
   let link = episodeData == null ? data.links?.filter((l:any) => l.category === "imdb")[0]?.url ?? `https://www.imdb.com/title/${omdbData?.imdbId || omdbData?.imdbID || omdbData?.imdb}/` : `https://www.imdb.com/title/${omdbData?.imdbId || omdbData?.imdbID || omdbData?.imdb}/`;
   if ((!rating || rating === 0 || rating === null || rating === "N/A" || rating === undefined) && type === "movie") {
     try {
-    const omdbData = await getMovieOmdbData();
     if (omdbData && omdbData.imdbRating && omdbData.imdbRating !== "N/A") {
       rating = omdbData.imdbRating;
     }
@@ -343,10 +318,40 @@ export default async function ItemPage({ params, searchParams }: Props) {
       }
     })
 );
+    async function getOmdbData(data: any) {
+      try{
+        if (!data) return undefined;
+        const rating = data.imdbRating || data.rating;
+        if ((!rating || rating === 0 || rating === null || rating === "N/A" || rating === undefined) && type === "movie") {
+          const omdbUrl = `${await getApiUrl(host)}/getOmdbData?t=${encodeURIComponent(data.imdb_id)}`;
+          const omdbData = await fetch(omdbUrl)
+          if (!omdbData.ok) {
+            throw new Error((await omdbData.json()).error || "Failed to fetch OMDB data");
+          }
+          return await omdbData.json();
+        }
+        const decodedId = decodeURIComponent(id);
+        if (type === "series" && decodedId.includes(":")) {
+          const [, season, episode] = decodedId.split(":");
+          const omdbUrl = `${await getApiUrl(host)}/getOmdbData?t=${encodeURIComponent(data.imdb_id)}&season=${encodeURIComponent(season)}&episode=${encodeURIComponent(episode)}`;
+          const omdbData = await fetch(omdbUrl)
+          if (!omdbData.ok) {
+            throw new Error((await omdbData.json()).error || "Failed to fetch OMDB data");
+          }
+          return await omdbData.json();
+        }
+        return undefined;
+      } catch (error) {
+        console.error("Error fetching OMDB data:", error);
+        return undefined;
+      }
+    }
+
+    const omdbData = await getOmdbData(mediaData);
     return (
       <main className="px-8 pt-8 bg-zinc-950 min-h-screen text-white">
         <div id="info" className={`mb-6 z-10 ${options["sticky_media_info"] ? "sticky top-20" : ""}`}>
-          <MediaInfo data={mediaData} id={id} />
+          <MediaInfo data={mediaData} omdbData={omdbData} id={id} />
         </div>
   
         {streams.length === 0 ? (
@@ -395,7 +400,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
 
                 {/* 3. Stream Actions (Stretches completely across the screen on phone viewports) */}
                 <div className="w-full sm:w-auto flex items-center justify-stretch sm:justify-end mt-1 sm:mt-0 transition-colors rounded-md">
-                  <StreamActions hash={s.infoHash} filename={s.behaviorHints?.filename} title={s.title} id={s.fileIdx} ttid={id} data={s.progressData} opts={options} config={configuration} itemTitle={name} />
+                  <StreamActions hash={s.infoHash} filename={s.behaviorHints?.filename} title={s.title} id={s.fileIdx} ttid={id} data={s.progressData} opts={options} config={configuration} itemTitle={name} omdbData={omdbData} />
                 </div>
               </div>
               );

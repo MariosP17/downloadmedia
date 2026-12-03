@@ -16,13 +16,14 @@ type Props = {
   data: { progress: number; status: string };
   opts: { [key: string]: any }[];
   config: any;
+  omdbData?: any;
 };
 
 type ServerDownloadState = "idle" | "loading" | "downloading" | "completed" | "failed" | "cancelling";
 
 
 // Main Downloader Component Module
-export default function StreamActions({ hash, filename, title, id, ttid,itemTitle,data,opts,config }: Props) {
+export default function StreamActions({ hash, filename, title, id, ttid,itemTitle,data,opts,config,omdbData }: Props) {
   const [copiedServer, setCopiedServer] = useState(false);
   const [copiedDevice, setCopiedDevice] = useState(false);
   const [deviceLoading, setDeviceLoading] = useState(false);
@@ -288,17 +289,21 @@ export default function StreamActions({ hash, filename, title, id, ttid,itemTitl
     try {
       let episodeTtid: string | null = null;
       if (decodeURIComponent(ttid).split(":").length > 2) {
-        try{
-          const omdbRet = await fetch(`${await getApiUrl(window.location.hostname)}/getOmdbData?t=${decodeURIComponent(ttid).split(":")[0]}&season=${decodeURIComponent(ttid).split(":")[1]}&episode=${decodeURIComponent(ttid).split(":")[2]}`, {
-            method: "GET",
-            headers: { "Content-Type": "application/json" }
-          });
-          const omdbData = await omdbRet.json();
-          if (omdbData && omdbData.imdbID) {
-            episodeTtid = omdbData.imdbID;
+        if (omdbData && omdbData.imdbID) {
+          episodeTtid = omdbData.imdbID;
+        } else {
+          try{
+            const omdbRet = await fetch(`${await getApiUrl(window.location.hostname)}/getOmdbData?t=${decodeURIComponent(ttid).split(":")[0]}&season=${decodeURIComponent(ttid).split(":")[1]}&episode=${decodeURIComponent(ttid).split(":")[2]}`, {
+              method: "GET",
+              headers: { "Content-Type": "application/json" }
+            });
+            const omdbData = await omdbRet.json();
+            if (omdbData && omdbData.imdbID) {
+              episodeTtid = omdbData.imdbID;
+            }
+          } catch (error) {
+            console.error("Failed to fetch OMDB data:", error);
           }
-        } catch (error) {
-          console.error("Failed to fetch OMDB data:", error);
         }
       }
       const response = await fetch(`${await getApiUrl(window.location.hostname)}/download`, {
@@ -310,7 +315,7 @@ export default function StreamActions({ hash, filename, title, id, ttid,itemTitl
           idx: String(id),
           path: destinationFolder,
           name: targetName.trim() ,// Strip manual trailing extension string if appended
-          title: decodeURIComponent(itemTitle) || null,
+          title: decodeURIComponent(itemTitle),
           seriesTitle: seriesTitle || null,
           episodeSeason: decodeURIComponent(ttid).split(":").length > 2 ? parseInt(decodeURIComponent(ttid).split(":")[1]) : null,
           episodeNumber: decodeURIComponent(ttid).split(":").length > 2 ? parseInt(decodeURIComponent(ttid).split(":")[2]) : null,

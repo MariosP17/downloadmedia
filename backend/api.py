@@ -816,8 +816,6 @@ def batch_download():
         enqueue_download(identifier, str(idx), item_path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber, episodeTtid=episodeTtid)
         task_ids.append(task_key)
 
-    # batchDownloadsInitialiseAndStart(local_task_ids)
-
     return jsonify({
         "status": "Batch download initiated",
         "task_ids": task_ids,
