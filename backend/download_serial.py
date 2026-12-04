@@ -13,18 +13,18 @@ class SerialDownloadDispatcher:
         self._worker = threading.Thread(target=self._run, daemon=True)
         self._worker.start()
 
-    def enqueue(self, identifier, idx, path, name, ttid, title=None, seriesTitle=None, episodeSeason=None, episodeNumber=None, episodeTtid=None):
-        self._download_queue.put((identifier, idx, path, name, ttid, title, seriesTitle, episodeSeason, episodeNumber, episodeTtid))
+    def enqueue(self, identifier, idx, path, name, ttid, poster=None, episodeTtid=None):
+        self._download_queue.put((identifier, idx, path, name, ttid, poster, episodeTtid))
 
     def _run(self):
         while True:
-            identifier, idx, path, name, ttid, title, seriesTitle, episodeSeason, episodeNumber, episodeTtid = self._download_queue.get()
+            identifier, idx, path, name, ttid, poster, episodeTtid = self._download_queue.get()
             task_key = f"{identifier}_{idx}"
             try:
                 if self._is_cancelled(task_key):
                     print(f"Skipping queued download {task_key}: cancelled before it started.")
                     self._discard_task(task_key)
                     continue
-                self._download_task(identifier, idx, path, name, ttid, add=False, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber, episodeTtid=episodeTtid)
+                self._download_task(identifier, idx, path, name, ttid, add=False, poster=poster, episodeTtid=episodeTtid)
             finally:
                 self._download_queue.task_done()

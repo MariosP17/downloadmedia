@@ -548,13 +548,12 @@ def _finish_cancelled_download(task_key, filename):
 
     checkIfDoneAndRefreshLibraries()
 
-
-def download_stream_task(identifier: str, idx: str, path: str = None, name: str = "", ttid: str = "",add: bool = True, title: str = None, seriesTitle: str = None, episodeSeason: int = None, episodeNumber: int = None, episodeTtid: str = None):
+def download_stream_task(identifier: str, idx: str, path: str = None, name: str = "", ttid: str = "",add: bool = True, poster: str = None, episodeTtid: str = None):
     task_key = f"{identifier}_{idx}"
     if path is None:
         raise ValueError("The 'path' parameter cannot be None. Please provide a valid download path.")
-    if title is None:
-        raise ValueError("The 'title' parameter cannot be None. Please provide a valid title for the media.")
+    if ttid is None or ttid.strip() == "":
+        raise ValueError("The 'ttid' parameter cannot be None. Please provide a valid ttid for the media.")
     if not is_path_within_configured_roots(path):
         raise PermissionError(f"Access to the specified path '{path}' is not allowed. It must be within the configured media roots.")
     if add:
@@ -613,7 +612,7 @@ def download_stream_task(identifier: str, idx: str, path: str = None, name: str 
                             _update_download_record(task_key, progress=percentage)
                     f.flush()
                     os.fsync(f.fileno())
-                    addBasicMediaDataOnSuccessfulDownload(unquote(ttid),filename,title,seriesTitle,episodeSeason,episodeNumber,episodeTtid)                
+                    addBasicMediaDataOnSuccessfulDownload(unquote(ttid),filename,poster=poster,episodeTtid=episodeTtid)                
                     print(f"Download completed successfully for {task_key}")
         if _is_download_cancelled(task_key):
             print(f"Download {task_key} cancelled before completion.")
@@ -662,7 +661,7 @@ serial_download_dispatcher = SerialDownloadDispatcher(
     _discard_queued_task,
 )
 
-def enqueue_download(identifier, idx, path, name, ttid, title=None, seriesTitle=None, episodeSeason=None, episodeNumber=None, episodeTtid=None):
+def enqueue_download(identifier, idx, path, name, ttid, poster=None, episodeTtid=None):
     """Dispatch a download using the configured mode, defaulting to parallel."""
     task_key = f"{identifier}_{idx}"
     with progress_lock:
@@ -672,11 +671,11 @@ def enqueue_download(identifier, idx, path, name, ttid, title=None, seriesTitle=
     mode = getOptions().get("download_mode", "parallel")
     print(f"Dispatching download in {mode} mode for task {task_key}")
     if mode == "serial":
-        serial_download_dispatcher.enqueue(identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber, episodeTtid=episodeTtid)
+        serial_download_dispatcher.enqueue(identifier, idx, path, name, ttid, poster=poster, episodeTtid=episodeTtid)
     else:
-        enqueue_parallel_download(download_stream_task, identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber, episodeTtid=episodeTtid)
+        enqueue_parallel_download(download_stream_task, identifier, idx, path, name, ttid, poster=poster, episodeTtid=episodeTtid)
 
-def addBasicMediaDataOnSuccessfulDownload(ttid, filename, title, seriesTitle=None, episodeSeason=None, episodeNumber=None, episodeTtid=None):
+def addBasicMediaDataOnSuccessfulDownload(ttid, filename, poster=None, episodeTtid=NotImplementedError):
     """
     Adds basic media data to the system after a successful download.
     """
@@ -687,29 +686,81 @@ def addBasicMediaDataOnSuccessfulDownload(ttid, filename, title, seriesTitle=Non
         if not ttid:
             print(f"TTID is missing for {filename}. Cannot add media data.")
             return
-        if not title:
-            print(f"Title is missing for {filename}. Cannot add media data.")
-            return
 
         db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
         if not db_connection_string:
             print("DB connection string is not configured. Cannot add basic media data.")
             return
+
+        poster, episodeTtid, episodeSeason, episodeNumber, seriesTitle, seriesPoster, title = fetch_basic_media_data(ttid, poster, episodeTtid)
+
         fbdut.addBasicMediaData(
             db_connection_string,
             FileBasicData(
                 ttid=ttid,
                 path=filename,
                 title=title,
+                poster=poster,
                 seriesTitle=seriesTitle,
                 episodeSeason=episodeSeason,
                 episodeNumber=episodeNumber,
-                episodeTtid=episodeTtid
+                episodeTtid=episodeTtid,
+                seriesPoster=seriesPoster,
             ),
         )
         print(f"Successfully added basic media data for {filename} (ttid: {ttid})")
     except Exception as e:
         print(f"Error adding basic media data for {filename} (ttid: {ttid}): {e}")
+
+def fetch_basic_media_data(ttid, poster, episodeTtid):
+    episodeSeason = int(ttid.split(":")[1]) if ":" in ttid else None
+    episodeNumber = int(ttid.split(":")[2]) if ":" in ttid else None
+    seriesTitle = None
+    seriesPoster = None
+    cinemeta_data = get_cinemeta_data(ttid)
+    title = cinemeta_data.get("name")
+    if not title:
+        print(f"Title not found for {ttid}. Cannot add media data.")
+        return
+    if (":" in ttid):
+        seriesTitle = title
+        seriesPoster = cinemeta_data.get("poster") or omdb_data.get("Poster")
+        video_data = [video for video in cinemeta_data.get("videos", []) if video.get("season") == episodeSeason and video.get("episode") == episodeNumber][0] if cinemeta_data.get("videos") else None
+        title = video_data.get("name") if video_data else title
+        if not poster:
+            poster = video_data.get("thumbnail") if video_data else None
+        if not episodeTtid or not poster:
+            omdb_data = get_omdb_data_internal(ttid, episodeSeason, episodeNumber)
+            episodeTtid = omdb_data.get("imdbID")
+            poster = poster or omdb_data.get("Poster")
+    else:
+        if not poster:
+            poster = cinemeta_data.get("poster")
+            if not poster:
+                omdb_data = get_omdb_data_internal(ttid, None, None)
+                poster = omdb_data.get("Poster")
+    return poster,episodeTtid,episodeSeason,episodeNumber,seriesTitle,seriesPoster,title
+
+def get_cinemeta_data(ttid):
+    try:
+        # Attempt to get series poster from OMDB if available
+        response = requests.get(f"https://v3-cinemeta.strem.io/meta/{"series" if len(ttid.split(':')) > 1 else "movie"}/{ttid.split(':')[0]}.json")
+        response.raise_for_status()
+        data = response.json().get("meta", {})
+    except Exception as e:
+        print(f"Error getting cinemeta data for {ttid}: {e}")
+    return data
+
+def get_omdb_data_internal(ttid, season, episode):
+    try:
+        # Attempt to parse season and episode from ttid if available
+        response = requests.get(f"http://www.omdbapi.com/?t={ttid.split(':')[0]}&Season={season}&Episode={episode}&apikey={OMDB_API_KEY}")
+        response.raise_for_status()
+        data = response.json()
+        incrementOMDBCounter()  # Increment the OMDB API call counter
+    except Exception as e:
+        print(f"Error getting OMDB data for {ttid}: {e}")
+    return data
 
 @app.route('/download', methods=['POST'])
 def start_download():
@@ -722,27 +773,21 @@ def start_download():
     path = data.get('path', None)
     name = data.get('name', "")
     ttid = data.get('ttid', "") 
-    title = data.get('title', None)
-    seriesTitle = data.get('seriesTitle', None)
-    episodeSeason = data.get('episodeSeason', None)
-    episodeNumber = data.get('episodeNumber', None)
     episodeTtid = data.get('episodeTtid', None)
+    poster = data.get('poster', None)
 
     if not identifier or not idx or not path:
         return jsonify({"error": "All of 'identifier', 'idx' and 'path' are required parameters."}), 400
     if not is_path_within_configured_roots(path):
         return jsonify({"error": "Access to the specified path is not allowed. It must be within the configured media roots."}), 403
     task_key = f"{identifier}_{idx}"
-
-    if not title:
-        return jsonify({"error": "The 'title' parameter is required for media metadata."}), 400
     
     # Check if download is already running or completed
     with progress_lock:
         if task_key in progress_store and progress_store[task_key].get("progress") >= 0 and progress_store[task_key].get("progress") < 100:
             return jsonify({"message": "Download already in progress", "task_id": task_key}), 200
 
-    enqueue_download(identifier, idx, path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber, episodeTtid=episodeTtid)
+    enqueue_download(identifier, idx, path, name, ttid, poster=poster, episodeTtid=episodeTtid)
     
     return jsonify({
         "status": "Started", 
@@ -785,10 +830,7 @@ def batch_download():
         name = item.get('name', "") or item.get('filename', "") or item.get('title', "")
         ttid = item.get('ttid', "")
         folder_name = item.get('folderName', None)
-        title = item.get('title', None)
-        seriesTitle = item.get('seriesTitle', None)
-        episodeSeason = item.get('episodeSeason', None)
-        episodeNumber = item.get('episodeNumber', None)
+        poster = item.get('poster', None)
         episodeTtid = item.get('episodeTtid', None)
 
         item_path = os.path.join(path, folder_name) if folder_name else path
@@ -813,7 +855,7 @@ def batch_download():
         local_task_ids.append({"identifier": identifier, "idx": str(idx),"path": item_path, "name": name, "ttid": ttid})
         with batch_progress_lock:
             batch_progress_store.append(task_key)
-        enqueue_download(identifier, str(idx), item_path, name, ttid, title=title, seriesTitle=seriesTitle, episodeSeason=episodeSeason, episodeNumber=episodeNumber, episodeTtid=episodeTtid)
+        enqueue_download(identifier, str(idx), item_path, name, ttid, poster=poster, episodeTtid=episodeTtid)
         task_ids.append(task_key)
 
     return jsonify({
@@ -1150,7 +1192,6 @@ def get_progress(identifier, idx):
             return jsonify({"progress": 0.0, "status": "Not started or task not found"}), 404
     with progress_lock:
         current_progress = progress_store[task_key].to_dict()  # Safely convert to a standard dictionary for JSON serialization
-        print(f"Queried progress for {task_key}: {current_progress.get('progress', 'Not found')}")  # Debugging: Print current progress state
         cancellation_requested = download_cancel_requests.get(task_key, False)
     if cancellation_requested or current_progress.get("progress") == -1.0:
         return jsonify({

@@ -19,10 +19,10 @@ class FBDDBHandler(DBHandler):
 def add_file_basic_data(conn, file_basic_data: FileBasicData):
     try:
         query = """
-        INSERT INTO FileBasicData (path, ttid, title, seriesTitle, episodeSeason, episodeNumber, episodeTtid)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO FileBasicData (path, ttid, title, poster, seriesTitle, episodeSeason, episodeNumber, episodeTtid, seriesPoster)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """
-        params = (file_basic_data.path, file_basic_data.ttid, file_basic_data.title, file_basic_data.seriesTitle, file_basic_data.episodeSeason, file_basic_data.episodeNumber, file_basic_data.episodeTtid)
+        params = (file_basic_data.path, file_basic_data.ttid, file_basic_data.title, file_basic_data.poster, file_basic_data.seriesTitle, file_basic_data.episodeSeason, file_basic_data.episodeNumber, file_basic_data.episodeTtid, file_basic_data.seriesPoster)
         execute_query(conn, query, params)
     except Exception as e:
         print(f"Failed to add file basic data: {e}")
@@ -32,7 +32,7 @@ def add_file_basic_data(conn, file_basic_data: FileBasicData):
 
 def get_file_basic_data(conn, path: str) -> FileBasicData | None:
     try:
-        query = "SELECT path, ttid, title, seriesTitle, episodeSeason, episodeNumber, episodeTtid FROM FileBasicData WHERE path = %s"
+        query = "SELECT path, ttid, title, poster, seriesTitle, episodeSeason, episodeNumber, episodeTtid, seriesPoster FROM FileBasicData WHERE path = %s"
         result = fetch_query(conn, query, (path,))
         if result:
            row = result[0]
@@ -48,7 +48,7 @@ def get_file_basic_data_direct_parent(conn, path: str) -> FileBasicData | None:
         descendant_pattern = _descendant_pattern(path)
         indirect_descendant_pattern = _indirect_descendant_pattern(path)
         query = """
-            SELECT path, ttid, title, seriesTitle, episodeSeason, episodeNumber, episodeTtid
+            SELECT path, ttid, title, poster, seriesTitle, episodeSeason, episodeNumber, episodeTtid, seriesPoster
             FROM FileBasicData
             WHERE path LIKE %s ESCAPE '!'
             AND path NOT LIKE %s ESCAPE '!'
@@ -67,7 +67,7 @@ def get_file_basic_data_indirect_parent(conn, path: str) -> FileBasicData | None
     try:
         descendant_pattern = _descendant_pattern(path)
         query = """
-            SELECT path, ttid, title, seriesTitle, episodeSeason, episodeNumber, episodeTtid
+            SELECT path, ttid, title, poster, seriesTitle, episodeSeason, episodeNumber, episodeTtid, seriesPoster
             FROM FileBasicData
             WHERE path LIKE %s ESCAPE '!'
         """

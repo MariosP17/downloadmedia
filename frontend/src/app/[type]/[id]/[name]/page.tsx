@@ -400,7 +400,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
 
                 {/* 3. Stream Actions (Stretches completely across the screen on phone viewports) */}
                 <div className="w-full sm:w-auto flex items-center justify-stretch sm:justify-end mt-1 sm:mt-0 transition-colors rounded-md">
-                  <StreamActions hash={s.infoHash} filename={s.behaviorHints?.filename} title={s.title} id={s.fileIdx} ttid={id} data={s.progressData} opts={options} config={configuration} itemTitle={name} omdbData={omdbData} />
+                  <StreamActions hash={s.infoHash} filename={s.behaviorHints?.filename} title={s.title} id={s.fileIdx} ttid={id} data={s.progressData} opts={options} config={configuration} omdbData={omdbData} />
                 </div>
               </div>
               );

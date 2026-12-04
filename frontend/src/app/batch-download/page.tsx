@@ -24,9 +24,7 @@ type HydratedItem = StorageItem & {
   posterUrl: string;
   displayName: string;
   itemType: string;
-  episodeTitleWithEpisodeInfo: string;
   episodeTitle: string;
-  episodeTtid?: string;
   episodeInfo: {season: number, episode: number} | null;
   number: number;
 };
@@ -158,7 +156,6 @@ export default function BatchDownloadPage() {
           const baseImdbId = item.ttid.split(":")[0];
           let posterUrl = "/no-poster-16-9.jpg"; 
           let displayName = item.title || "Unknown Title";
-          let episodeTitleWithEpisodeInfo = "";
           let episodeTitle = "";
           let episodeInfo: {season: number, episode: number} | null = null;
           let itemType = item.type;
@@ -191,7 +188,6 @@ export default function BatchDownloadPage() {
                 displayName = `${cached.name}`;
                 episodeTitle = matchingVideo.name || "Episode";
                 episodeInfo = {season: matchingVideo.season, episode: matchingVideo.number};
-                episodeTitleWithEpisodeInfo = `S${episodeInfo.season.toString().padStart(2, "0")}E${episodeInfo.episode.toString().padStart(2, "0")} ${episodeTitle} `;
                 posterUrl = matchingVideo.poster || matchingVideo.thumbnail || posterUrl;
               } else {
                 displayName = cached.name;
@@ -215,7 +211,6 @@ export default function BatchDownloadPage() {
             posterUrl,
             displayName,
             itemType,
-            episodeTitleWithEpisodeInfo,
             episodeTitle,
             episodeInfo: episodeInfo,
             number: parseInt(item.ttid.split(":")[2]) || -1
@@ -521,15 +516,6 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
 
       try{
         const filteredItems : HydratedItem[] = items.filter(item => checkedItems.has(`${item.infoHash}-${item.fileIdx}-${item.ttid}`));
-        for (const item of filteredItems) {
-          if (item.itemType === "series") {
-            const omdbRet = await fetch(`${await getApiUrl(window.location.hostname)}/getOmdbData?t=${decodeURIComponent(item.ttid).split(":")[0]}&season=${decodeURIComponent(item.ttid).split(":")[1]}&episode=${decodeURIComponent(item.ttid).split(":")[2]}`);
-            const omdbData = await omdbRet.json();
-            if (omdbData && omdbData.imdbID) {
-              item.episodeTtid = omdbData.imdbID;
-            }
-          }
-        }
         const res = await fetch(`${await getApiUrl(window.location.hostname)}/batchDownload`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -538,14 +524,9 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
               ({
               identifier: item.infoHash,
               idx: item.fileIdx,
-              name: item.filename ||"Raw Stream Index Output",
+              name: item.filename || "Raw Stream Index Output",
               ttid: item.ttid,
-              folderName: item.episodeTitleWithEpisodeInfo || null,
-              title: item.itemType === "series" ? item.episodeTitle : item.displayName || null,
-              seriesTitle: item.itemType === "series" ? item.displayName : null,
-              episodeSeason: item.episodeInfo ? item.episodeInfo["season"] : null,
-              episodeNumber: item.episodeInfo ? item.episodeInfo["episode"] : null,
-              episodeTtid: item.episodeTtid
+              folderName: item.episodeTitle && item.episodeInfo && hasAllEpisodeInfo(item.episodeInfo) ? `S${item.episodeInfo.season.toString().padStart(2, "0")}E${item.episodeInfo.episode.toString().padStart(2, "0")} ${item.episodeTitle}` : null,
             })),
             path: targetPath
           })
@@ -574,7 +555,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
         setItems(updatedBookmarks);
         setCheckedItems(new Set()); // Clear checked list since they are gone
         setBookmarks(JSON.stringify(updatedBookmarks));
-
+        setServerStatus("Downloading");
         // 4. Send a single, clean notification toast
         toast.success("Batch download request sent.");
         intervalRef.current = setInterval(async () =>await checkBatchProgress(innertaskIds), 1000);
@@ -703,6 +684,11 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
       seasonOrTorrent = `${seasonOrTorrent}-${ttid}`;
     }
     return collapsedSeasonsOrTorrents.has(seasonOrTorrent);
+  };
+
+   function hasAllEpisodeInfo(episodeInfo: {season: number, episode: number} | null): boolean {
+      if (!episodeInfo) return false;
+      return episodeInfo.season !== undefined && episodeInfo.episode !== undefined;
   };
 
   return (
@@ -930,17 +916,17 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
                           )}
                           
                           {episodeItem.episodeTitle && (
-                            <Link 
-                              className={`${applyBreak(episodeItem.episodeTitle)} text-sm w-fit font-semibold text-zinc-200 mt-0.5 hover:cursor-pointer hover:text-blue-400`} 
-                              title={episodeItem.episodeTitle} 
-                              href={`/series/${encodeURIComponent(episodeItem.ttid)}/${encodeURIComponent(episodeItem.episodeTitle)}`}
-                              // onClick={(e) => {
-                              //   e.stopPropagation();
-                              //   router.push(`/series/${encodeURIComponent(episodeItem.ttid)}/${encodeURIComponent(seriesItem.displayName)}`);
-                              // }}
-                            >
-                              {episodeItem.episodeTitle}
-                            </Link>
+                            <div className="flex text-sm items-center gap-1 mt-0.5">
+                            {hasAllEpisodeInfo(episodeItem.episodeInfo) && episodeItem.episodeInfo && (<span className="font-normal text-zinc-500 flex">S{episodeItem.episodeInfo.season.toString().padStart(2, "0")}E{episodeItem.episodeInfo.episode.toString().padStart(2, "0")} </span>)} 
+                              <Link 
+                                className={`${applyBreak(episodeItem.episodeTitle)} w-fit font-semibold text-zinc-200 hover:cursor-pointer hover:text-blue-400`} 
+                                title={episodeItem.episodeTitle} 
+                                href={`/series/${encodeURIComponent(episodeItem.ttid)}/${encodeURIComponent(episodeItem.episodeTitle)}`}
+                              >
+                                
+                                {episodeItem.episodeTitle}
+                              </Link>
+                            </div>
                           )}
                           
                           <p className="text-xs text-zinc-500 truncate mt-0.5" title={episodeItem.filename || episodeItem.title}>
@@ -1008,15 +994,6 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
                     <p className="text-xs text-zinc-400 truncate mt-0.5" title={item.filename || item.title}>
                       <span className="text-zinc-600 font-mono"></span>⚙️ {item.provider}
                     </p>
-                    {item.itemType == "series" && (
-                      <Link className="text-xs break-all text-zinc-400 truncate mt-0.5 hover:cursor-pointer hover:text-blue-400" title={item.episodeTitle} onClick={(e) => {
-                        e.stopPropagation();
-                      }}
-                      href={`/${item.itemType}/${encodeURIComponent(item.ttid.split(':')[0])}/${encodeURIComponent(item.episodeTitle)}`}
-                    >
-                        <span className="text-zinc-600 font-mono"></span> {item.episodeTitle}
-                      </Link>
-                    )}
                     <p className="text-xs text-zinc-400 truncate mt-0.5" title={item.filename || item.title}>
                       <span className="text-zinc-600 break-all font-mono">File:</span> {item.filename || item.title || "Raw Stream Index Output"}
                     </p>
@@ -1098,7 +1075,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
                   <div className="pt-2 w-full transition-all">
                     <div className="w-full bg-zinc-800 h-1.5 rounded-full overflow-hidden">
                       <div
-                        className="bg-green-500 h-full transition-all duration-300 ease-out"
+                        className="bg-blue-500 h-full transition-all duration-300 ease-out"
                         style={{ width: `${serverProgress}%` }}
                       />
                     </div>

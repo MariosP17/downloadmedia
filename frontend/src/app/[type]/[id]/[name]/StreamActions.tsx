@@ -12,7 +12,6 @@ type Props = {
   title?: string;
   id: string;
   ttid: string;
-  itemTitle: string;
   data: { progress: number; status: string };
   opts: { [key: string]: any }[];
   config: any;
@@ -23,7 +22,7 @@ type ServerDownloadState = "idle" | "loading" | "downloading" | "completed" | "f
 
 
 // Main Downloader Component Module
-export default function StreamActions({ hash, filename, title, id, ttid,itemTitle,data,opts,config,omdbData }: Props) {
+export default function StreamActions({ hash, filename, title, id, ttid,data,opts,config,omdbData }: Props) {
   const [copiedServer, setCopiedServer] = useState(false);
   const [copiedDevice, setCopiedDevice] = useState(false);
   const [deviceLoading, setDeviceLoading] = useState(false);
@@ -288,24 +287,14 @@ export default function StreamActions({ hash, filename, title, id, ttid,itemTitl
 
     try {
       let episodeTtid: string | null = null;
-      if (decodeURIComponent(ttid).split(":").length > 2) {
-        if (omdbData && omdbData.imdbID) {
-          episodeTtid = omdbData.imdbID;
-        } else {
-          try{
-            const omdbRet = await fetch(`${await getApiUrl(window.location.hostname)}/getOmdbData?t=${decodeURIComponent(ttid).split(":")[0]}&season=${decodeURIComponent(ttid).split(":")[1]}&episode=${decodeURIComponent(ttid).split(":")[2]}`, {
-              method: "GET",
-              headers: { "Content-Type": "application/json" }
-            });
-            const omdbData = await omdbRet.json();
-            if (omdbData && omdbData.imdbID) {
-              episodeTtid = omdbData.imdbID;
-            }
-          } catch (error) {
-            console.error("Failed to fetch OMDB data:", error);
-          }
+      let poster: string | null = null;
+      if (omdbData) {
+        if (decodeURIComponent(ttid).split(":").length > 2) {
+          episodeTtid = omdbData.imdbID || null;  
         }
+        poster = omdbData.Poster || null;
       }
+      console.log(`Initiating server download pipeline for: ttid=${ttid}, identifier=${hash}, idx=${id}, path=${destinationFolder}, name=${targetName.trim()}, episodeTtid=${episodeTtid}, poster=${poster}`);
       const response = await fetch(`${await getApiUrl(window.location.hostname)}/download`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -315,11 +304,8 @@ export default function StreamActions({ hash, filename, title, id, ttid,itemTitl
           idx: String(id),
           path: destinationFolder,
           name: targetName.trim() ,// Strip manual trailing extension string if appended
-          title: decodeURIComponent(itemTitle),
-          seriesTitle: seriesTitle || null,
-          episodeSeason: decodeURIComponent(ttid).split(":").length > 2 ? parseInt(decodeURIComponent(ttid).split(":")[1]) : null,
-          episodeNumber: decodeURIComponent(ttid).split(":").length > 2 ? parseInt(decodeURIComponent(ttid).split(":")[2]) : null,
-          episodeTtid: episodeTtid
+          episodeTtid: episodeTtid,
+          poster: poster
         }),
         signal: controller.signal,
       });
@@ -330,6 +316,7 @@ export default function StreamActions({ hash, filename, title, id, ttid,itemTitl
       toast.success("Download started on your remote server!");
       intervalRef.current = setInterval(checkServerProgress, 1000);
     } catch (error: any) {
+      console.error("Failed to initiate server download pipeline:", error);
       clearTimeout(timeoutId);
       toast.error(error.name === "AbortError" ? "Server connections timed out." : "Failed to initiate server pipeline.");
       if (serverStateRef.current !== "cancelling") setServerState("failed");
