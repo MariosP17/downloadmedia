@@ -1044,7 +1044,7 @@ def download_folder_to_client():
     thread = threading.Thread(target=create_archive_job, args=(job_id, absolute_path, temp_zip_path), daemon=True)
     thread.start()
     print(f"job {job_id}: queued for {absolute_path} with temporary archive {temp_zip_path}")
-    return jsonify({"status": "queued", "job_id": job_id}), 202
+    return jsonify({"status": "queued", "job_id": job_id , "folder_name": folder_name}), 202
 
 
 @app.route('/folderDownloadProgress/<job_id>', methods=['GET'])
@@ -1485,6 +1485,189 @@ def get_items():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+def isSeriesFolder(folder_path):
+    """
+    Determines if a folder path indicates it is a series folder.
+    """
+    return len(folder_path.replace(get_configured_media_folder("TVShowsFolder", "")+"/", "").split("/")) == 1
+
+def isSeasonsFolder(folder_path):
+    """
+    Determines if a folder path indicates it is a seasons folder.
+    """
+    return len(folder_path.replace(get_configured_media_folder("TVShowsFolder", "")+"/", "").split("/")) == 2 and os.path.basename(folder_path).lower().startswith("season")
+
+def isMoviesFolder(folder_path):
+    """
+    Determines if a folder path indicates it is a movies folder.
+    """
+    return len(folder_path.replace(get_configured_media_folder("MoviesFolder", "")+"/", "").split("/")) == 1
+
+def isEpisodeFolder(folder_path):
+    """
+    Determines if a folder path indicates it is an episode folder.
+    """
+    return len(folder_path.replace(get_configured_media_folder("TVShowsFolder", "")+"/", "").split("/")) == 3
+
+def getSeasonPosterFromTVMaze(ttid):
+    """
+    Fetches the season poster from TVMaze API based on the provided ttid.
+    """
+    try:
+        response1 = requests.get(f"https://api.tvmaze.com/lookup/shows?imdb={ttid.split(':')[0]}")
+        if response1.status_code == 200:
+            data = response1.json()
+            tvmaze_id = data.get("id", None)
+            if tvmaze_id and isinstance(tvmaze_id, int):
+                response2 = requests.get(f"https://api.tvmaze.com/shows/{tvmaze_id}/seasons")
+                if response2.status_code == 200:
+                    data2 = response2.json()
+                    season_number = int(ttid.split(':')[1]) 
+                    video_data = next((season for season in data2 if season.get("number") == season_number), None)
+                    if video_data:
+                        return video_data.get("image", {}).get("original", None)
+    except Exception as e:
+        print(f"Error fetching season poster from TVMaze: {e}")
+    return None
+
+@app.route('/getItemsWithData', methods=['GET'])
+def get_items_with_data():
+    """
+    GET Endpoint: Retrieve items from a specific folder, sorting matching files by Season/Episode.
+    """
+    try:
+        db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
+        if not db_connection_string:
+            return jsonify({"error": "DB connection string is not configured."}), 500
+
+        folder_path = request.args.get('folder', "")
+        if not os.path.exists(folder_path):
+            return jsonify({"error": "Folder not found"}), 404
+        if not is_path_within_configured_roots(folder_path):
+            return jsonify({"error": "Access to the specified folder is not allowed. It must be within the configured media roots."}), 403
+
+        folders = []
+        files = []
+
+        for pathname in os.listdir(folder_path):
+            path = os.path.join(folder_path, pathname)
+
+            if pathname != "stremio-server" and os.path.isdir(path):
+                total_size = 0
+                num_items = 0
+                num_folders = 0
+
+                for i, (root, dirs, filenames) in enumerate(os.walk(path)):
+                    if i == 0:
+                        num_folders = len(dirs)
+                        num_items = num_folders + len(filenames)
+                    for f in filenames:
+                        try:
+                            total_size += os.path.getsize(os.path.join(root, f))
+                        except OSError:
+                            pass
+
+                folderentry = {
+                    "itemname": pathname,
+                    "size": format_size(total_size),
+                    "numberOfItems": num_items,
+                    "numberOfFolders": num_folders,
+                    "fullpath": path,
+                }
+
+                if isSeriesFolder(path):
+                    basic_data = fbdut.getBasicMediaDataIndirectParent(db_connection_string, path)
+                    if basic_data:
+                        folderentry.update({
+                            "ttid": basic_data.ttid.split(":")[0],
+                            "title": basic_data.seriesTitle,
+                            "poster": basic_data.seriesPoster,
+                        })
+
+                if isSeasonsFolder(path):
+                    basic_data = fbdut.getBasicMediaDataIndirectParent(db_connection_string, path)
+                    if basic_data:
+                        folderentry.update({
+                            "ttid": ":".join(basic_data.ttid.split(":")[0:2]),
+                            "title": os.path.basename(path),
+                            "poster": getSeasonPosterFromTVMaze(basic_data.ttid),
+                        })
+
+                if isMoviesFolder(path):
+                    basic_data = fbdut.getBasicMediaDataDirectParent(db_connection_string, path)
+                    if basic_data:
+                        folderentry.update({
+                            "ttid": basic_data.ttid,
+                            "title": basic_data.title,
+                            "poster": basic_data.poster,
+                        })
+                
+                if isEpisodeFolder(path):
+                    basic_data = fbdut.getBasicMediaDataDirectParent(db_connection_string, path)
+                    if basic_data:
+                        folderentry.update({
+                            "ttid": basic_data.episodeTtid,
+                            "title": basic_data.title,
+                            "poster": basic_data.poster,
+                        })
+
+                        series_ttid = (
+                            basic_data.ttid.split(":", 1)[0]
+                            if basic_data.ttid and ":" in basic_data.ttid
+                            else None
+                        )
+                        
+                        if series_ttid or basic_data.episodeSeason is not None or basic_data.episodeNumber is not None or basic_data.seriesTitle is not None:
+                            folderentry["episodeInfo"] = {
+                                "seriesTtid": series_ttid,
+                                "season": basic_data.episodeSeason,
+                                "episode": basic_data.episodeNumber,
+                                "seriesTitle": basic_data.seriesTitle,
+                            }
+                folders.append(folderentry)
+                    
+            else:
+                entry = {
+                "itemname": pathname,
+                "size": format_size(os.path.getsize(path)),
+                "fullpath": path,
+                }
+
+                basic_data = fbdut.getBasicMediaData(db_connection_string, path)
+                if basic_data:
+                    entry.update({
+                        "ttid": basic_data.episodeTtid or basic_data.ttid,
+                        "title": basic_data.title,
+                        "poster": basic_data.poster,
+                    })
+
+                    series_ttid = (
+                        basic_data.ttid.split(":", 1)[0]
+                        if basic_data.ttid and ":" in basic_data.ttid
+                        else None
+                    )
+                    
+                    if series_ttid or basic_data.episodeSeason is not None or basic_data.episodeNumber is not None or basic_data.seriesTitle is not None:
+                        entry["episodeInfo"] = {
+                            "seriesTtid": series_ttid,
+                            "season": basic_data.episodeSeason,
+                            "episode": basic_data.episodeNumber,
+                            "seriesTitle": basic_data.seriesTitle,
+                        }
+
+                files.append(entry)
+        
+        # 2. Sort other files and folders alphabetically
+        folders.sort(key=lambda x: x['itemname'].lower())
+        files.sort(key=lambda x: x['itemname'].lower())
+
+        # Combine them: Folders first, then beautifully ordered episodes, then misc files
+        combined_items = folders + files
+        
+        return jsonify({"items": combined_items}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
 @app.route('/getFolderInfo', methods=['GET'])
 def get_folder_info():
     """
@@ -1703,6 +1886,10 @@ def rename_folder():
     folder = data.get('folder')
     newName = data.get('newName')
 
+    connection_string = getConfigurationInternal().get("DBConnectionString", "")
+    if not connection_string:
+        return jsonify({"error": "DB connection string is not configured"}), 500
+
     if not folder or not newName:
         return jsonify({"error": "Both 'folder' and 'newName' are required"}), 400
     if not is_path_within_configured_roots(folder):
@@ -1728,6 +1915,10 @@ def rename_folder():
             return jsonify({"error": "A folder with that name already exists"}), 400
 
         os.rename(folder_path, new_folder_path)
+        children = fbdut.findChildren(connection_string, folder_path)
+        for child in children:
+            new_child_path = child.replace(folder_path, new_folder_path, 1)
+            performAction(fbdut.renameBasicMediaData, old_path=child, new_path=new_child_path)
         return jsonify({"message": "Folder renamed successfully"}), 200
     except OSError as e:
         return jsonify({"error": str(e)}), 500

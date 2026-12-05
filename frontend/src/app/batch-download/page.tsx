@@ -763,7 +763,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
                 <FallbackImage 
                   src={seriesItem.posterUrl} 
                   alt="poster metadata" 
-                  fallback="/no-poster-16-9.jpg"
+                  fallback={`${basepath}/no-poster-16-9.jpg`}
                   className="object-cover w-12 h-18 rounded-lg border border-zinc-800 flex-shrink-0"
                 />
                 <div className="flex flex-col gap-1 min-w-0">
@@ -895,7 +895,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
                           <FallbackImage 
                             src={episodeItem.posterUrl} 
                             alt="episode metadata" 
-                            fallback="/no-poster-16-9.jpg"
+                            fallback={`${basepath}/no-poster-16-9.jpg`}
                             className="object-cover w-full h-full"
                           />
                         </div>
@@ -978,7 +978,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
                     <FallbackImage 
                       src={item.posterUrl} 
                       alt="poster metadata" 
-                      fallback="/no-poster-16-9.jpg"
+                      fallback={`${basepath}/no-poster-16-9.jpg`}
                       className="object-cover w-full h-full"
                     />
                   </div>

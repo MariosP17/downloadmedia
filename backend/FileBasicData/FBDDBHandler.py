@@ -117,3 +117,13 @@ def find_children(conn, path: str) -> List[str]:
         raise e
     finally:
         close_connection(conn)
+
+def rename_file_basic_data(conn, old_path: str, new_path: str):
+    try:
+        query = "UPDATE FileBasicData SET path = %s WHERE path = %s"
+        execute_query(conn, query, (new_path, old_path))
+    except Exception as e:
+        print(f"Failed to rename file basic data from {old_path} to {new_path}: {e}")
+        raise e
+    finally:
+        close_connection(conn)

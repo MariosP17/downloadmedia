@@ -5,6 +5,8 @@ import { useEffect, useState, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "react-hot-toast";
 import { getApiUrl } from "../Actions/RestApiConfig";
+const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+
 import Link from "next/link";
 
 // Define the shape of a single download item based on your API structure
@@ -369,8 +371,8 @@ export default function DownloadsPage() {
                     {/* Thumbnail Section */}
                     <div className={`${type === "series" ? "w-36 h-20" : "w-20 h-28"} relative flex-shrink-0 bg-zinc-800 rounded-md overflow-hidden border border-zinc-800`}>
                       <FallbackImage 
-                        src={thumbnailUrl} 
-                        fallback="/no-poster-16-9.jpg" 
+                        src={thumbnailUrl || `${basepath}/no-poster-16-9.jpg`} 
+                        fallback={`${basepath}/no-poster-16-9.jpg`} 
                         alt={displayName}
                       />
                     </div>

@@ -94,3 +94,22 @@ export enum UsersOrigin {
     Local = 3,
     RestAPI = 4
 }
+
+export const parseSizeToBytes = (value: string) => {
+  const match = value.trim().match(/^([\d.]+)\s*(B|KB|MB|GB|TB)$/i);
+  if (!match) return 0;
+
+  const amount = Number.parseFloat(match[1]);
+  if (!Number.isFinite(amount)) return 0;
+
+  const unit = match[2].toUpperCase();
+  const multipliers: Record<string, number> = {
+    B: 1,
+    KB: 1024,
+    MB: 1024 ** 2,
+    GB: 1024 ** 3,
+    TB: 1024 ** 4,
+  };
+
+  return amount * (multipliers[unit] ?? 0);
+};

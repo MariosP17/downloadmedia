@@ -1,14 +1,25 @@
 import { useState, useEffect } from "react";
 
+interface FallbackImageProps {
+  src: string;
+  alt: string;
+  fallback?: string;
+  className?: string;
+  onClick?: (event: React.MouseEvent<HTMLImageElement, MouseEvent>) => void;
+  [key: string]: any;
+}
+
+const baseUrl = process.env.NEXT_PUBLIC_BASE_PATH || "";
 export default function FallbackImage({
   src,
   alt,
-  fallback = "/no-poster-16-9.jpg",
+  fallback = `${baseUrl}/no-poster-16-9.jpg`,
   className,
+  onClick,
   ...props
-}: any) {
+}: FallbackImageProps) {
   const [imgSrc, setImgSrc] = useState(src);
-
+  
   useEffect(() => {
     // Client-side verification loop:
     // If a link updates after mounting, verify it natively
@@ -34,6 +45,7 @@ export default function FallbackImage({
           setImgSrc(fallback);
         }
       }}
+      onClick={onClick}
     />
   );
 }

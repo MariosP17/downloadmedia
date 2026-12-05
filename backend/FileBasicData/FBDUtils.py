@@ -82,3 +82,14 @@ def findChildren(db_connection_string: str, path: str) -> List[str]:
         raise e
     finally:
         close_connection(conn)
+
+def renameBasicMediaData(db_connection_string: str, old_path: str, new_path: str):
+    conn = get_connection(db_connection_string)
+    try:
+        fbdb.rename_file_basic_data(conn, old_path, new_path)
+        print(f"Renamed basic media data from '{old_path}' to '{new_path}'")
+    except Exception as e:
+        print(f"Failed to rename basic media data: {e}")
+        raise e
+    finally:
+        close_connection(conn)
