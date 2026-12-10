@@ -1585,6 +1585,7 @@ def get_items_with_data():
                             "ttid": basic_data.ttid.split(":")[0],
                             "title": basic_data.seriesTitle,
                             "poster": basic_data.seriesPoster,
+                            "mediaType": 2
                         })
 
                 if isSeasonsFolder(path):
@@ -1594,6 +1595,7 @@ def get_items_with_data():
                             "ttid": ":".join(basic_data.ttid.split(":")[0:2]),
                             "title": os.path.basename(path),
                             "poster": getSeasonPosterFromTVMaze(basic_data.ttid),
+                            "mediaType": 3
                         })
                         folderentry["episodeInfo"] = {
                             "seriesTitle": basic_data.seriesTitle,
@@ -1606,6 +1608,7 @@ def get_items_with_data():
                             "ttid": basic_data.ttid,
                             "title": basic_data.title,
                             "poster": basic_data.poster,
+                            "mediaType": 1
                         })
                 
                 if isEpisodeFolder(path):
@@ -1615,6 +1618,7 @@ def get_items_with_data():
                             "ttid": basic_data.episodeTtid,
                             "title": basic_data.title,
                             "poster": basic_data.poster,
+                            "mediaType": 4
                         })
 
                         series_ttid = (
@@ -1653,7 +1657,9 @@ def get_items_with_data():
                         if basic_data.ttid and ":" in basic_data.ttid
                         else None
                     )
-                    
+
+                    entry["mediaType"] = 4 if basic_data.seriesTitle else 1
+
                     if series_ttid or basic_data.episodeSeason is not None or basic_data.episodeNumber is not None or basic_data.seriesTitle is not None:
                         entry["episodeInfo"] = {
                             "seriesTtid": series_ttid,
@@ -1724,6 +1730,7 @@ def get_item_with_data():
                         "ttid": basic_data.ttid.split(":")[0],
                         "title": basic_data.seriesTitle,
                         "poster": basic_data.seriesPoster,
+                        "mediaType": 2,
                     })
 
             if isSeasonsFolder(item_path):
@@ -1733,6 +1740,7 @@ def get_item_with_data():
                         "ttid": ":".join(basic_data.ttid.split(":")[0:2]),
                         "title": os.path.basename(item_path),
                         "poster": getSeasonPosterFromTVMaze(basic_data.ttid),
+                        "mediaType": 3,
                     })
                     final_entry["episodeInfo"] = {
                         "seriesTitle": basic_data.seriesTitle,
@@ -1745,6 +1753,7 @@ def get_item_with_data():
                         "ttid": basic_data.ttid,
                         "title": basic_data.title,
                         "poster": basic_data.poster,
+                        "mediaType": 1,
                     })
             
             if isEpisodeFolder(item_path):
@@ -1754,6 +1763,7 @@ def get_item_with_data():
                         "ttid": basic_data.episodeTtid,
                         "title": basic_data.title,
                         "poster": basic_data.poster,
+                        "mediaType": 4,
                     })
 
                     series_ttid = (
@@ -1791,6 +1801,7 @@ def get_item_with_data():
                     if basic_data.ttid and ":" in basic_data.ttid
                     else None
                 )
+                final_entry["mediaType"] = 4 if basic_data.seriesTitle else 1
                 
                 if series_ttid or basic_data.episodeSeason is not None or basic_data.episodeNumber is not None or basic_data.seriesTitle is not None:
                     final_entry["episodeInfo"] = {

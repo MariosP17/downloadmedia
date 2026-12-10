@@ -253,7 +253,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                 <button
                     type="button"
                     className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={(e) => {handleDownload(e, activeMenu.item); setActiveMenu(null);}}
+                    onClick={(e) => {e.preventDefault(); handleDownload(e, activeMenu.item); setActiveMenu(null);}}
                 >
                     <img src={`${baseUrl}/download.png`} alt="" className="inline w-4 h-4 mr-2" />
                     Download
@@ -261,6 +261,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                 {item.type == FileType.file && isVideoExtension(item.itemname) && (
                 <button
                   onClick={(e) => {
+                    e.preventDefault();
                     setVideoPlayer({open: true, item: activeMenu.item});
                     setActiveMenu(null)
                   }}
@@ -273,7 +274,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                 <button
                     type="button"
                     className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={() => {setRenamingItem(activeMenu.item); setOldItemName(activeMenu.item.itemname); setRenameModalOpen(true); setActiveMenu(null);}}
+                    onClick={(e) => {e.preventDefault(); setRenamingItem(activeMenu.item); setOldItemName(activeMenu.item.itemname); setRenameModalOpen(true); setActiveMenu(null);}}
                 >
                     <img src={`${baseUrl}/edit.png`} alt="" className="inline w-4 h-4 mr-2" />
                     Rename
@@ -282,7 +283,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                 <button
                     type="button"
                     className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={(e) => {setMetadataItem(activeMenu.item); setShowMetadata(true); setActiveMenu(null);}}
+                    onClick={(e) => {e.preventDefault(); setMetadataItem(activeMenu.item); setShowMetadata(true); setActiveMenu(null);}}
                 >
                     <img src={`${baseUrl}/metadata.svg`} alt="" className="inline w-4 h-4 mr-2" />
                     Folder Metadata
@@ -293,7 +294,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                         <button
                             type="button"
                             className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                            onClick={(e) => {setEditSubtitleModal({open: true, item: activeMenu.item}); setActiveMenu(null);}}
+                            onClick={(e) => {e.preventDefault(); setEditSubtitleModal({open: true, item: activeMenu.item}); setActiveMenu(null);}}
                         >
                             <img src={`${baseUrl}/text.svg`} alt="" className="inline w-4 h-4 mr-2" />
                             Edit
@@ -304,7 +305,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                     <button
                         type="button"
                         className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                        onClick={(e) => {setEditSubtitlesModal({open: true, item: activeMenu.item}); setActiveMenu(null);}}
+                        onClick={(e) => {e.preventDefault(); setEditSubtitlesModal({open: true, item: activeMenu.item}); setActiveMenu(null);}}
                     >
                         <img src={`${baseUrl}/subs.svg`} alt="" className="inline w-4 h-4 mr-2" />
                         Edit Subtitles
@@ -323,7 +324,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                 <button
                     type="button"
                     className="block w-full text-left flex items-center text-red-400 text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={() => {setDeletingItem(activeMenu.item); setDeleteModalOpen(true); setActiveMenu(null);}}
+                    onClick={(e) => {e.preventDefault(); setDeletingItem(activeMenu.item); setDeleteModalOpen(true); setActiveMenu(null);}}
                 >
                     <img src={`${baseUrl}/delete.png`} alt="" className="inline w-4 h-4 mr-2" />
                     Delete
@@ -590,7 +591,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
         <div onClick={(event) => {
             if (event.target === event.currentTarget) onClose();
         }} className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-            <div onClick={(e) => e.stopPropagation()} className="bg-zinc-900 border border-zinc-800 w-full max-w-3xl min-h-96 rounded-xl p-5 flex flex-col shadow-2xl">
+            <div onClick={(e) => e.stopPropagation()} className="bg-zinc-900 border border-zinc-800 w-full max-w-3xl h-100 rounded-xl p-5 flex flex-col shadow-2xl">
                 <div className="flex items-center justify-between gap-2 mb-2">
                     <Breadcrumb breadCrumbs={breadcrumbs} dict={pathsItemsDict} onChangeFolder={async (path) => await changeFolder(path)} config={config} />
                     <button 

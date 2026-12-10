@@ -100,6 +100,8 @@ export const isSubtitleExtension = (fileName: string) => {
 export enum MediaType {
     movie = 1,
     series = 2,
+    season = 3,
+    episode = 4
 }
 
 export enum FileType{
@@ -153,6 +155,7 @@ export interface MediaItem {
   size: string;
   ttid: string;
   title: string;
+  mediaType: MediaType;
   poster?: string;
   type: FileType;
   episodeInfo?: {
@@ -177,5 +180,5 @@ export function applyBreak(name: string): string {
 };
 
 export function getLinkFromItem(item: MediaItem): string {
-    return `/${item.episodeInfo?.seriesTitle ? 'series' : 'movie'}/${encodeURIComponent(item.episodeInfo?.seriesTtid ? [item.episodeInfo?.seriesTtid, item.episodeInfo?.season, item.episodeInfo?.episode].join(':') : item.ttid.split(':')[0])}/${encodeURIComponent(item.ttid.split(":").length === 2 ? item.episodeInfo?.seriesTitle || item.title : item.title)}${item.ttid.split(":").length === 2 ? `?season=${item.ttid.split(':')[1]}` : ''}`;
+    return `/${item.mediaType === MediaType.movie ? 'movie' : 'series'}/${encodeURIComponent(item.episodeInfo?.seriesTtid ? [item.episodeInfo?.seriesTtid, item.episodeInfo?.season, item.episodeInfo?.episode].join(':') : item.ttid.split(':')[0])}/${encodeURIComponent(item.ttid.split(":").length === 2 ? item.episodeInfo?.seriesTitle || item.title : item.title)}${item.ttid.split(":").length === 2 ? `?season=${item.ttid.split(':')[1]}` : ''}`;
 }
