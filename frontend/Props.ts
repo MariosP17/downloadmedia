@@ -175,3 +175,7 @@ export function applyBreak(name: string): string {
     }
     return "break-words";
 };
+
+export function getLinkFromItem(item: MediaItem): string {
+    return `/${item.episodeInfo?.seriesTitle ? 'series' : 'movie'}/${encodeURIComponent(item.episodeInfo?.seriesTtid ? [item.episodeInfo?.seriesTtid, item.episodeInfo?.season, item.episodeInfo?.episode].join(':') : item.ttid.split(':')[0])}/${encodeURIComponent(item.ttid.split(":").length === 2 ? item.episodeInfo?.seriesTitle || item.title : item.title)}${item.ttid.split(":").length === 2 ? `?season=${item.ttid.split(':')[1]}` : ''}`;
+}

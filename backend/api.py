@@ -728,8 +728,9 @@ def fetch_basic_media_data(ttid, poster, episodeTtid):
         seriesPoster = cinemeta_data.get("poster") or omdb_data.get("Poster")
         video_data = [video for video in cinemeta_data.get("videos", []) if video.get("season") == episodeSeason and video.get("episode") == episodeNumber][0] if cinemeta_data.get("videos") else None
         title = video_data.get("name") if video_data else title
-        if not poster:
-            poster = video_data.get("thumbnail") if video_data else None
+        cinemetaPoster = video_data.get("thumbnail") if video_data else None
+        if cinemetaPoster:
+            poster = cinemetaPoster
         if not episodeTtid or not poster:
             omdb_data = get_omdb_data_internal(ttid, episodeSeason, episodeNumber)
             episodeTtid = omdb_data.get("imdbID")
@@ -1594,6 +1595,9 @@ def get_items_with_data():
                             "title": os.path.basename(path),
                             "poster": getSeasonPosterFromTVMaze(basic_data.ttid),
                         })
+                        folderentry["episodeInfo"] = {
+                            "seriesTitle": basic_data.seriesTitle,
+                        }
 
                 if isMoviesFolder(path):
                     basic_data = fbdut.getBasicMediaDataDirectParent(db_connection_string, path)
@@ -1668,6 +1672,136 @@ def get_items_with_data():
         combined_items = folders + files
         
         return jsonify({"items": combined_items}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/getItemWithData', methods=['GET'])
+def get_item_with_data():
+    """
+    GET Endpoint: Retrieve items from a specific folder, sorting matching files by Season/Episode.
+    """
+    try:
+        db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
+        if not db_connection_string:
+            return jsonify({"error": "DB connection string is not configured."}), 500
+
+        item_path = request.args.get('path', "")
+        if not os.path.exists(item_path):
+            return jsonify({"error": "Item not found"}), 404
+        if not is_path_within_configured_roots(item_path):
+            return jsonify({"error": "Access to the specified item is not allowed. It must be within the configured media roots."}), 403
+
+        final_entry = None
+
+        if item_path != "stremio-server" and os.path.isdir(item_path):
+            total_size = 0
+            num_items = 0
+            num_folders = 0
+
+            for i, (root, dirs, filenames) in enumerate(os.walk(item_path)):
+                if i == 0:
+                    num_folders = len(dirs)
+                    num_items = num_folders + len(filenames)
+                for f in filenames:
+                    try:
+                        total_size += os.path.getsize(os.path.join(root, f))
+                    except OSError:
+                        pass
+
+            final_entry = {
+                "itemname": os.path.basename(item_path),
+                "size": format_size(total_size),
+                "numberOfItems": num_items,
+                "numberOfFolders": num_folders,
+                "fullpath": item_path,
+                "type": FileType.folder.value
+            }
+
+            if isSeriesFolder(item_path):
+                basic_data = fbdut.getBasicMediaDataIndirectParent(db_connection_string, item_path)
+                if basic_data:
+                    final_entry.update({
+                        "ttid": basic_data.ttid.split(":")[0],
+                        "title": basic_data.seriesTitle,
+                        "poster": basic_data.seriesPoster,
+                    })
+
+            if isSeasonsFolder(item_path):
+                basic_data = fbdut.getBasicMediaDataIndirectParent(db_connection_string, item_path)
+                if basic_data:
+                    final_entry.update({
+                        "ttid": ":".join(basic_data.ttid.split(":")[0:2]),
+                        "title": os.path.basename(item_path),
+                        "poster": getSeasonPosterFromTVMaze(basic_data.ttid),
+                    })
+                    final_entry["episodeInfo"] = {
+                        "seriesTitle": basic_data.seriesTitle,
+                    }
+
+            if isMoviesFolder(item_path):
+                basic_data = fbdut.getBasicMediaDataDirectParent(db_connection_string, item_path)
+                if basic_data:
+                    final_entry.update({
+                        "ttid": basic_data.ttid,
+                        "title": basic_data.title,
+                        "poster": basic_data.poster,
+                    })
+            
+            if isEpisodeFolder(item_path):
+                basic_data = fbdut.getBasicMediaDataDirectParent(db_connection_string, item_path)
+                if basic_data:
+                    final_entry.update({
+                        "ttid": basic_data.episodeTtid,
+                        "title": basic_data.title,
+                        "poster": basic_data.poster,
+                    })
+
+                    series_ttid = (
+                        basic_data.ttid.split(":", 1)[0]
+                        if basic_data.ttid and ":" in basic_data.ttid
+                        else None
+                    )
+                    
+                    if series_ttid or basic_data.episodeSeason is not None or basic_data.episodeNumber is not None or basic_data.seriesTitle is not None:
+                        final_entry["episodeInfo"] = {
+                            "seriesTtid": series_ttid,
+                            "season": basic_data.episodeSeason,
+                            "episode": basic_data.episodeNumber,
+                            "seriesTitle": basic_data.seriesTitle,
+                        }
+                
+        else:
+            final_entry = {
+            "itemname": os.path.basename(item_path),
+            "size": format_size(os.path.getsize(item_path)),
+            "fullpath": item_path,
+            "type": FileType.file.value
+            }
+
+            basic_data = fbdut.getBasicMediaData(db_connection_string, item_path)
+            if basic_data:
+                final_entry.update({
+                    "ttid": basic_data.episodeTtid or basic_data.ttid,
+                    "title": basic_data.title,
+                    "poster": basic_data.poster,
+                })
+
+                series_ttid = (
+                    basic_data.ttid.split(":", 1)[0]
+                    if basic_data.ttid and ":" in basic_data.ttid
+                    else None
+                )
+                
+                if series_ttid or basic_data.episodeSeason is not None or basic_data.episodeNumber is not None or basic_data.seriesTitle is not None:
+                    final_entry["episodeInfo"] = {
+                        "seriesTtid": series_ttid,
+                        "season": basic_data.episodeSeason,
+                        "episode": basic_data.episodeNumber,
+                        "seriesTitle": basic_data.seriesTitle,
+                    }
+    
+        
+        return jsonify(final_entry), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

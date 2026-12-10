@@ -704,7 +704,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                                 onContextMenu={(e) => openMenuAtRightClick(e, item, "movie")}
                             >
                                 <FallbackImage
-                                    className="max-h-57 w-full object-cover rounded"
+                                    className="max-h-65 w-full object-cover rounded"
                                     src={item.poster || ""}
                                     alt={item.title || item.itemname}
                                     onClick={() => {
@@ -772,7 +772,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                                 onContextMenu={(e) => openMenuAtRightClick(e, item, "series")}
                             >
                                 <FallbackImage
-                                    className="max-h-57 w-full object-cover rounded"
+                                    className="max-h-65 w-full object-cover rounded"
                                     src={item.poster || ""}
                                     alt={item.title || item.itemname}
                                     onClick={() => {

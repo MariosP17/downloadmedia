@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useRef} from "react";
 import { createPortal } from "react-dom";
 import { API_URL } from "../Actions/ApiUrl";
 import { toast } from "react-hot-toast";
-import { FileType, parseSizeToBytes, isSubtitleExtension,isVideoExtension, records, applyBreak, MediaItem } from "../../../Props";
+import { FileType, parseSizeToBytes, isSubtitleExtension,isVideoExtension, records, applyBreak, MediaItem, getLinkFromItem } from "../../../Props";
+import Link from "next/link";
 import MetadataWindow from "../components/MetadataWindow";
 import FallbackImage from "../components/fallbackimg";
 import EditSubtitlesModal from "../components/EditSubtitlesModal";
@@ -13,6 +14,7 @@ import ComponentLoader from "../../app/componentLoader";
 import Loader from "../../app/loader";
 import Breadcrumb from "../components/Breadcrumb";
 import ArtPlayer from "../components/ArtPlayer";
+import ItemCard from "./ItemCard";
 
 const baseUrl = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -49,6 +51,9 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
     const [metadataItem, setMetadataItem] = useState<MediaItem | null>(null);
     const [editSubtitleModal, setEditSubtitleModal] = useState<{open: boolean, item: MediaItem } | null>(null);
     const [editSubtitlesModal, setEditSubtitlesModal] = useState<{open: boolean, item: MediaItem } | null>(null);
+
+    const [breadcrumbs, setBreadcrumbs] = useState<string[]>([]);
+    const [pathsItemsDict, setPathsItemsDict] = useState<Map<string, MediaItem>>(new Map());
 
     const [activeMenu, setActiveMenu] = useState<{
         kind: "season" | "item" | "episode";
@@ -97,6 +102,21 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
             };
         }, []);
 
+    useEffect(() => {
+            const hiddenPaths = [config?.TVShowsFolder, config?.MoviesFolder] + config?.TVShowsFolder.split("/") + config?.MoviesFolder.split("/");
+            const parts = path.split("/").filter(Boolean);
+            const paths: string[] = [];
+            let currentPath = "";
+            for (const part of parts) {
+                currentPath += `/${part}`;
+                if (!hiddenPaths.includes(currentPath)) {
+                    paths.push(currentPath);
+                }
+            }
+            setBreadcrumbs(paths);
+            void Promise.all(paths.map((breadcrumbPath) => getItemWithData(breadcrumbPath, false)));
+        }, [path]);
+
     useLayoutEffect(() => {
             const menu = menuRef.current;
             if (!activeMenu || !menuPortalTarget || !menu) {
@@ -120,6 +140,23 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
             setMenuPosition({ left, top });
         }, [activeMenu, menuPortalTarget]);
     
+    const getItemWithData = async (path: string, showError: boolean = true): Promise<MediaItem | null> => {
+            try{
+                const response = await fetch(`${await API_URL}/getItemWithData?path=${encodeURIComponent(path)}`);
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || "Could not fetch item info");
+                const item : MediaItem = data;
+                setPathsItemsDict(prev => new Map(prev).set(path, item));
+                return item;
+            } catch (error) {
+                if (showError)
+                {
+                    console.error("Error fetching item data:", error);
+                    toast.error(error instanceof Error ? error.message : "Could not fetch item info");
+                }
+                return null;
+            }
+        }
 
     const fetchFiles = async () => {
         try {
@@ -207,9 +244,9 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
             >
-                <div className={`flex items-center text-sm px-1 font-medium truncate mb-1 ${kind === "item" ? "justify-end" : "justify-between"}`}>
+                <div className="flex items-center text-sm px-1 font-medium truncate mb-1 justify-between">
                     <span className="flex-shrink-0 max-w-25 truncate">
-                        {kind != "item" && (activeMenu.item.title || activeMenu.item.itemname)} 
+                        {activeMenu.item.title || activeMenu.item.itemname}
                     </span>
                     <span className="text-xs text-zinc-400">&nbsp;({activeMenu.item.size})</span>
                 </div>
@@ -273,9 +310,19 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                         Edit Subtitles
                     </button>
                 )}
+                {(activeMenu.item.type == FileType.folder || (activeMenu.item.type == FileType.file && isVideoExtension(activeMenu.item.itemname))) && (
+                    <Link href={getLinkFromItem(activeMenu.item)} passHref
+                    className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                    onClick={() => {setActiveMenu(null);}}
+                >
+                    
+                    <img src={`${baseUrl}/link.svg`} alt="" className="inline w-4 h-4 mr-2" />
+                    Go to {kind === "item" ? activeMenu.item.episodeInfo ? "episode" : "movie" : kind} page
+                </Link>  
+                )}
                 <button
                     type="button"
-                    className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                    className="block w-full text-left flex items-center text-red-400 text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
                     onClick={() => {setDeletingItem(activeMenu.item); setDeleteModalOpen(true); setActiveMenu(null);}}
                 >
                     <img src={`${baseUrl}/delete.png`} alt="" className="inline w-4 h-4 mr-2" />
@@ -531,13 +578,21 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
         }
     };
 
+    const handleMiddleClick = (e: React.MouseEvent<HTMLImageElement | HTMLDivElement>, item: MediaItem) => {
+        if (e.button === 1) {
+            e.preventDefault();
+            const url = baseUrl.trim() !== "" ? baseUrl.trim() + "/" + getLinkFromItem(item) :  getLinkFromItem(item);
+            return window.open(url, "_blank");
+        }
+    };
+
     return (
         <div onClick={(event) => {
             if (event.target === event.currentTarget) onClose();
         }} className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-            <div onClick={(e) => e.stopPropagation()} className="bg-zinc-900 border border-zinc-800 w-full max-w-4xl rounded-xl p-5 flex flex-col shadow-2xl">
-                <div className="flex items-center justify-between">
-                    <Breadcrumb folderPath={path} onChangeFolder={async (path) => await changeFolder(path)} config={config} />
+            <div onClick={(e) => e.stopPropagation()} className="bg-zinc-900 border border-zinc-800 w-full max-w-3xl min-h-96 rounded-xl p-5 flex flex-col shadow-2xl">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                    <Breadcrumb breadCrumbs={breadcrumbs} dict={pathsItemsDict} onChangeFolder={async (path) => await changeFolder(path)} config={config} />
                     <button 
                         onClick={() => onClose()}
                         className="text-zinc-400 hover:text-red-500 font-bold cursor-pointer text-sm"
@@ -548,15 +603,15 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                 {loading ? (
                     <Loader />
                 ) : (
-                    <div className="overflow-y-auto max-h-96 search-scrollbar">
-                        <div className="mt-4">
-                            <div className="relative p-2">
+                    <div className="flex flex-1 min-h-0 flex-col overflow-y-auto max-h-96 search-scrollbar">
+                        <div className="mt-4 flex flex-1 flex-col">
+                            <div className="relative flex flex-1 p-2">
                                 {innerLoading ? (
                                     <div className="h-30">
                                         <ComponentLoader name="Files" />
                                     </div>
-                                ) : (   
-                                    <div className="flex flex-wrap gap-4 justify-center">
+                                ) : (
+                                    <div className="flex flex-1 items-center justify-center flex-wrap gap-4">
                                         {items.length === 0 ? (
                                             <div className="text-center text-zinc-500">
                                                 <p>No items found</p>
@@ -566,11 +621,11 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                                                 item.type === FileType.folder ? (
                                                 <div
                                                     key={item.ttid || item.itemname}
-                                                    className="shrink-0 relative min-w-25 max-w-35 items-center justify-center"
+                                                    className="shrink-0 relative min-w-25 max-w-35 items-center justify-center hover:p-0 p-1 rounded transition-[padding] duration-200"
                                                     onContextMenu={(e) => openMenuAtRightClick(e, item, item.itemname.toLowerCase().includes("season") ? "season" : "episode")}
                                                 >
                                                 <FallbackImage
-                                                    className={`max-h-47 object-cover rounded ${ item.type === FileType.folder && "cursor-pointer" }`}
+                                                    className={`max-h-55 object-cover rounded ${ item.type === FileType.folder && "cursor-pointer" }`}
                                                     src={item.poster || ""}
                                                     alt={item.title || item.itemname}
                                                     onClick={() => {
@@ -578,6 +633,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                                                             changeFolder(item.fullpath);
                                                         }
                                                     }}
+                                                    onMouseDown={(e : React.MouseEvent<HTMLImageElement>) => handleMiddleClick(e, item)}
                                                 />
                                                 <button
                                                     type="button"
@@ -602,62 +658,11 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                                                 {renderActiveMenu(item, item.itemname.toLowerCase().includes("season") ? "season" : "episode")}
                                             </div>
                                             ) : (
-                                                <div
-                                                    key={item.ttid || item.itemname}
-                                                    className="flex flex-col bg-zinc-800 rounded-lg p-2 gap-1 w-55"
-                                                    onContextMenu={(e) => openMenuAtRightClick(e, item, "item")}
-                                                >
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        {isVideoExtension(item.itemname) ? (
-                                                            <img
-                                                                src={`${baseUrl}/video.png`}
-                                                                alt=""
-                                                                draggable={false}
-                                                                className="w-5 h-5"
-                                                            />
-                                                        ) : isSubtitleExtension(item.itemname) ? (
-                                                            <img
-                                                                src={`${baseUrl}/document.png`}
-                                                                alt=""
-                                                                draggable={false}
-                                                                className="w-5 h-5"
-                                                            />
-                                                        ) : (
-                                                            <img
-                                                                src={`${baseUrl}/unknown.png`}
-                                                                alt=""
-                                                                draggable={false}
-                                                                className="w-5 h-5"
-                                                            />
-                                                        )}
-                                                        <span className="text-xs text-zinc-400">{item.size}</span>
-                                                        <button
-                                                        type="button"
-                                                        aria-label="More options"
-                                                        data-media-menu-trigger
-                                                        onMouseDown={(e) => e.stopPropagation()}
-                                                        onClick={(e) => toggleMoreClick(e, item, "item")}
-                                                        className="z-10 p-1 rounded-full bg-black/60 hover:bg-black/80 cursor-pointer"
-                                                        >
-                                                            <img
-                                                                src={`${baseUrl}/more.svg`}
-                                                                alt=""
-                                                                draggable={false}
-                                                                className="w-5 h-5"
-                                                            />
-                                                        </button>
-                                                    </div>
-                                                    <div className="text-xs text-zinc-400"> 
-                                                        <h3 className="truncate font-medium text-zinc-500" title={item.itemname}>
-                                                            {item.itemname}
-                                                        </h3>
-                                                    </div>
-                                                    {renderActiveMenu(item, "item")}
-                                                </div>
+                                                <ItemCard key={item.ttid || item.itemname} item={item} openMenuAtRightClick={openMenuAtRightClick} toggleMoreClick={toggleMoreClick} renderActiveMenu={renderActiveMenu} />
                                             )
                                         )
                                     ))}
-                                    </div>
+                                </div>
                                 )}
                             </div>
                         </div>
