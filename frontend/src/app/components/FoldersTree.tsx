@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
 import { toast } from "react-hot-toast";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
 // Inner Helper Component: Recursive Folder Selection Row
@@ -71,7 +71,7 @@ export default function FolderTree({ name, size, numberOfItems, numberOfFolders,
   const fetchSubfolders = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${await getApiUrl(window.location.hostname)}/getItems?folder=${encodeURIComponent(itemPath)}&showFiles=false`);
+      const res = await fetch(`${await API_URL}/getItems?folder=${encodeURIComponent(itemPath)}&showFiles=false`);
       if (!res.ok) throw new Error();
       const data = await res.json();
       setSubFolders(data.items || []);
@@ -99,7 +99,7 @@ export default function FolderTree({ name, size, numberOfItems, numberOfFolders,
     e.stopPropagation();
 
     try {
-      const res = await fetch(`${await getApiUrl(window.location.hostname)}/deleteFolder`, {
+      const res = await fetch(`${await API_URL}/deleteFolder`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ folder: itemPath })
@@ -118,7 +118,7 @@ export default function FolderTree({ name, size, numberOfItems, numberOfFolders,
     e.stopPropagation();
     if (newName && newName.trim()) {
       try {
-      const res = await fetch(`${await getApiUrl(window.location.hostname)}/renameFolder`, {
+      const res = await fetch(`${await API_URL}/renameFolder`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ folder: itemPath, newName: newName.trim() })

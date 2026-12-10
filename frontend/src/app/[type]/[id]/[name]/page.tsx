@@ -23,10 +23,9 @@ type Props = {
   };
 };
 
-const getAllSavedMediaIds = async (headersList: any): Promise<Set<string>> => {
+const getAllSavedMediaIds = async (apiUrl: string): Promise<Set<string>> => {
   try {
-    const host = headersList.get("host")?.split(":")[0] || "localhost";
-    const res = await fetch(`${await getApiUrl(host)}/getSavedMediaIds?type=episodes`);
+    const res = await fetch(`${apiUrl}/getSavedMediaIds?type=episodes`);
     const data = await res.json();
     if (data.success !== true) {
       throw new Error(data.message || 'Failed to fetch saved media IDs');
@@ -45,9 +44,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-const fetchAllSavedMediaIds = async () => {
-  const headersList = await headers();
-  const savedMediaIds = await getAllSavedMediaIds(headersList);
+const fetchAllSavedMediaIds = async (apiUrl: string) => {
+  const savedMediaIds = await getAllSavedMediaIds(apiUrl);
   return savedMediaIds;
 }
 
@@ -55,11 +53,11 @@ const isMediaInSaved = (ttid: string, ids: Set<string>): boolean => {
   return ids.has(ttid);
 };
 
-const normalizeSeasons = async (data: any) => {
+const normalizeSeasons = async (data: any, apiUrl: string) => {
   let normalized: any[] = [];
 
   if (!data) return normalized;
-  const allSavedMediaIds = await fetchAllSavedMediaIds(); // Fetch and cache all saved media IDs
+  const allSavedMediaIds = await fetchAllSavedMediaIds(apiUrl); // Fetch and cache all saved media IDs
   // Cinemeta meta endpoint provides a `videos` array with episode info
   if (Array.isArray(data.videos) && data.videos.length > 0) {
     const bySeason: Record<string, any[]> = {};
@@ -132,11 +130,9 @@ const normalizeSeasons = async (data: any) => {
   return normalized.sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
 };
 
-async function MediaInfo({ data, omdbData, id }: { data: any; omdbData?: any, id: string }) {
+async function MediaInfo({ data, omdbData, id, apiUrl }: { data: any; omdbData?: any, id: string; apiUrl: string }) {
 
-  const headersList = await headers();
-  const host = headersList.get("host")?.split(":")[0] || "localhost";
-  const ret = await fetch(`${await getApiUrl(host)}/savedMediaExists?ttid=${(id)}`).then(res => res.json()).catch(() => false);
+  const ret = await fetch(`${apiUrl}/savedMediaExists?ttid=${(id)}`).then(res => res.json()).catch(() => false);
   const isInSavedMedia = ret.data === true;
   if (!data) return null;
   const decodedId = decodeURIComponent(id);
@@ -196,6 +192,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
   const { season } = await searchParams;
   const headersList = await headers();
   const host = headersList.get("host")?.split(":")[0] || "localhost";
+  const apiUrl = await getApiUrl(host);
   let mediaData: any = null;
   if ((type === "movie" || type === "series")) {
     const metadataUrl = `https://v3-cinemeta.strem.io/meta/${encodeURIComponent(type)}/${encodeURIComponent(decodeURIComponent(id).split(":")[0])}.json`;
@@ -209,17 +206,17 @@ export default async function ItemPage({ params, searchParams }: Props) {
         // ignore and try next
       }
   }
-  const options = await fetch(`${await getApiUrl(host)}/getOptions`).then(res => res.json());
-  const configuration = await fetch(`${await getApiUrl(host)}/getConfiguration`).then(res => res.json());
+  const options = await fetch(`${apiUrl}/getOptions`).then(res => res.json());
+  const configuration = await fetch(`${apiUrl}/getConfiguration`).then(res => res.json());
 
   if (type === "series" && !decodeURIComponent(id).includes(":")) {
-    const seasons = await normalizeSeasons(mediaData);
+    const seasons = await normalizeSeasons(mediaData, apiUrl);
 
     if (type === "series" && seasons.length > 0) {
       return (
         <main className="p-8 bg-zinc-950 min-h-screen text-white">
             <div id="info" className={`mb-6 z-10 ${options["sticky_media_info"] ? "sticky top-20" : ""}`}>
-            <MediaInfo data={mediaData} id={id} />
+            <MediaInfo data={mediaData} id={id} apiUrl={apiUrl} />
           </div>
           <h1 className="text-2xl font-bold mb-6">Season results for {decodeURIComponent(name)}</h1>
   
@@ -231,7 +228,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
       return (
         <main className="p-8 bg-zinc-950 min-h-screen text-white">
           <div id="info" className={`mb-6 z-10 ${options["sticky_media_info"] ? "sticky top-20" : ""}`}>
-            <MediaInfo data={mediaData} id={id} />
+            <MediaInfo data={mediaData} id={id} apiUrl={apiUrl} />
           </div>
           <h1 className="text-2xl font-bold mb-6">Season results for {decodeURIComponent(name)}</h1>
           <div className="text-zinc-400">No season/episode data found for {type} {decodeURIComponent(name)}</div>
@@ -284,7 +281,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
 
     const streams = Array.isArray(data?.streams) ? data.streams : [];
     let progressStore : Record<string, any> = {};
-    const res = await fetch(`${ await getApiUrl(host)}/getProgressStore`);
+    const res = await fetch(`${apiUrl}/getProgressStore`);
     if (res.ok) {
       progressStore = await res.json();
     }
@@ -323,7 +320,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
         if (!data) return undefined;
         const rating = data.imdbRating || data.rating;
         if ((!rating || rating === 0 || rating === null || rating === "N/A" || rating === undefined) && type === "movie") {
-          const omdbUrl = `${await getApiUrl(host)}/getOmdbData?t=${encodeURIComponent(data.imdb_id)}`;
+          const omdbUrl = `${apiUrl}/getOmdbData?t=${encodeURIComponent(data.imdb_id)}`;
           const omdbData = await fetch(omdbUrl)
           if (!omdbData.ok) {
             throw new Error((await omdbData.json()).error || "Failed to fetch OMDB data");
@@ -333,7 +330,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
         const decodedId = decodeURIComponent(id);
         if (type === "series" && decodedId.includes(":")) {
           const [, season, episode] = decodedId.split(":");
-          const omdbUrl = `${await getApiUrl(host)}/getOmdbData?t=${encodeURIComponent(data.imdb_id)}&season=${encodeURIComponent(season)}&episode=${encodeURIComponent(episode)}`;
+          const omdbUrl = `${apiUrl}/getOmdbData?t=${encodeURIComponent(data.imdb_id)}&season=${encodeURIComponent(season)}&episode=${encodeURIComponent(episode)}`;
           const omdbData = await fetch(omdbUrl)
           if (!omdbData.ok) {
             throw new Error((await omdbData.json()).error || "Failed to fetch OMDB data");
@@ -351,7 +348,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
     return (
       <main className="px-8 pt-8 bg-zinc-950 min-h-screen text-white">
         <div id="info" className={`mb-6 z-10 ${options["sticky_media_info"] ? "sticky top-20" : ""}`}>
-          <MediaInfo data={mediaData} omdbData={omdbData} id={id} />
+          <MediaInfo data={mediaData} omdbData={omdbData} id={id} apiUrl={apiUrl} />
         </div>
   
         {streams.length === 0 ? (

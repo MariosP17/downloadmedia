@@ -2,32 +2,17 @@
 
 import React, { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
 import FallbackImage  from "../components/fallbackimg";
 import Loader from "../loader";
-import { parseSizeToBytes } from "../../../Props";
+import { FileType, MediaItem } from "../../../Props";
 import ComponentLoader from "../componentLoader";
-import { getApiUrl } from "../Actions/RestApiConfig";       
+import { API_URL } from "../Actions/ApiUrl";
+import MetadataWindow from "../components/MetadataWindow";
+import FileExplorerWindow from "./FileExplorerWindow";
 import Link from "next/link";
 const baseUrl = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
-interface MediaItem {
-  itemname: string;
-  fullpath: string;
-  numberOfFolders?: number;
-  numberOfItems?: number;
-  size: string;
-  ttid: string;
-  title: string;
-  poster?: string;
-  episodeInfo?: {
-    seriesTtid?: string;
-    season: number;
-    episode: number;
-    seriesTitle?: string;
-  };
-}
 
 interface MediaExplorerProps {
   config: records;
@@ -84,10 +69,13 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
     const [oldItemName, setOldItemName] = useState<string | null>(null);
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [deletingItem, setDeletingItem] = useState<MediaItem | null>(null);
+    const [showMetadata, setShowMetadata] = useState(false);
+    const [metadataItem, setMetadataItem] = useState<MediaItem | null>(null);
+    const [openFileExplorer, setOpenFileExplorer] = useState<{ isOpen: boolean; folderPath: string | null }>({ isOpen: false, folderPath: null });
 
     const archivePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
-    const router = useRouter();
+    const inputRef = useRef<HTMLInputElement | null>(null);
 
     const MOVIES_FOLDER = config?.MoviesFolder;
     const TVSHOWS_FOLDER = config?.TVShowsFolder;
@@ -126,13 +114,12 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
     const fetchMovieItems = async (setFiltered: boolean = true) => {
         try {
             setMoviesLoading(true);
-            const apiUrl = await getApiUrl(window.location.hostname);
+            const apiUrl = await API_URL;
             const response = await fetch(`${apiUrl}/getItemsWithData?folder=${encodeURIComponent(MOVIES_FOLDER)}`);
             if (!response.ok) {
                 throw new Error((await response.json()).error || "Failed to fetch movies items");
             }
             const data = (await response.json()).items;
-            console.log("Fetched movies items:", data); // Debugging line
             setMoviesItems(data);
             if (setFiltered) {
                 setFilteredMoviesItems(data);
@@ -148,13 +135,12 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
     const fetchTVShowsItems = async (setFiltered: boolean = true) => {
         try {
             setTvShowsLoading(true);
-            const apiUrl = await getApiUrl(window.location.hostname);
+            const apiUrl = await API_URL;
             const response = await fetch(`${apiUrl}/getItemsWithData?folder=${encodeURIComponent(TVSHOWS_FOLDER)}`);
             if (!response.ok) {
                 throw new Error((await response.json()).error || "Failed to fetch TV shows items");
             }
             const data = (await response.json()).items;
-            console.log("Fetched TV shows items:", data); // Debugging line
             setTVShowsItems(data);
             if (setFiltered) {
                 setFilteredTVShowsItems(data);
@@ -432,7 +418,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
             e.stopPropagation();
                 
             try {
-                const response = await fetch(`${await getApiUrl(window.location.hostname)}/downloadFolderToClient`, {
+                const response = await fetch(`${await API_URL}/downloadFolderToClient`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ filePath: item.fullpath }),
@@ -450,7 +436,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
         const pollArchiveJob = (jobId: string) => {
             const poll = async () => {
             try {
-                const response = await fetch(`${await getApiUrl(window.location.hostname)}/folderDownloadProgress/${jobId}`);
+                const response = await fetch(`${await API_URL}/folderDownloadProgress/${jobId}`);
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || "Could not retrieve archive progress");
         
@@ -460,7 +446,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                 archivePollRef.current = null;
                 setArchiveJob(null);
                 toast.success("Archive ready. Download starting...");
-                window.location.href = `${await getApiUrl(window.location.hostname)}/downloadFolderToClient/${jobId}`;
+                window.location.href = `${await API_URL}/downloadFolderToClient/${jobId}`;
                 } else if (["cancelled", "failed"].includes(data.status)) {
                 if (archivePollRef.current) clearInterval(archivePollRef.current);
                 archivePollRef.current = null;
@@ -481,7 +467,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
           if (!archiveJob) return;
           setArchiveJob((current) => current ? { ...current, status: "cancelling" } : current);
           try {
-            await fetch(`${await getApiUrl(window.location.hostname)}/cancelFolderDownload/${archiveJob.job_id}`, { method: "POST" });
+            await fetch(`${await API_URL}/cancelFolderDownload/${archiveJob.job_id}`, { method: "POST" });
           } catch {
             toast.error("Could not cancel archive creation.");
           }
@@ -492,7 +478,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
             const newName = item.itemname.trim();
             if (oldItemName && newName && oldItemName.trim() !== newName) {
                 try {
-                    const res = await fetch(`${await getApiUrl(window.location.hostname)}/renameFolder`, {
+                    const res = await fetch(`${await API_URL}/renameFolder`, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ folder: item.fullpath, newName })
@@ -527,7 +513,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
             e.stopPropagation();
 
             try {
-                const res = await fetch(`${await getApiUrl(window.location.hostname)}/deleteFolder`, {
+                const res = await fetch(`${await API_URL}/deleteFolder`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ folder: deleteItem.fullpath })
@@ -596,7 +582,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                 <button
                     type="button"
                     className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={(e) => {setActiveMenu(null);}}
+                    onClick={(e) => {setMetadataItem(activeMenu.item); setShowMetadata(true); setActiveMenu(null);}}
                 >
                     <img src={`${baseUrl}/metadata.svg`} alt="" className="inline w-4 h-4 mr-2" />
                     Folder Metadata
@@ -604,11 +590,19 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                 <button
                     type="button"
                     className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={(e) => {setActiveMenu(null);}}
+                    onClick={(e) => { setOpenFileExplorer({isOpen: true, folderPath: activeMenu.item.fullpath}); setActiveMenu(null);}}
                 >
                     <img src={`${baseUrl}/view.svg`} alt="" className="inline w-4 h-4 mr-2" />
                     View Files
                 </button>
+                <Link href={`/${activeMenu.kind}/${activeMenu.item.ttid}/${encodeURIComponent(activeMenu.item.title)}`} passHref
+                className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                onClick={() => {setActiveMenu(null);}}
+                >
+                
+                    <img src={`${baseUrl}/link.svg`} alt="" className="inline w-4 h-4 mr-2" />
+                    Go to {activeMenu.kind} page
+                </Link>
                 <button
                     type="button"
                     className="block w-full text-red-400 flex items-center text-left text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
@@ -622,14 +616,48 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
         );
     };
 
+    const handleClear = () => {
+        setSearchQuery('');
+        setFilteredMoviesItems(filterMediaItems(MoviesItems, ''));
+        setFilteredTVShowsItems(filterMediaItems(TVShowsItems, ''));
+        inputRef.current?.focus(); // Keeps focus in the input after clearing
+    };
+
+    const updateFolderSize = async (path: string | null) => {
+        if (!path) return;
+        try{
+            const ret = await fetch(`${await API_URL}/getFolderSize?folder=${encodeURIComponent(path)}`)
+            if (!ret.ok) {
+                throw new Error((await ret.json()).error || "Failed to fetch folder size");
+            }
+            const size = (await ret.json()).size;
+            const updateSize = (items: MediaItem[]) =>
+                items.map(item => item.fullpath === path ? { ...item, size } : item);
+            setMoviesItems(updateSize);
+            setTVShowsItems(updateSize);
+            setFilteredMoviesItems(updateSize);
+            setFilteredTVShowsItems(updateSize);
+            setActiveMenu(prev =>
+                prev?.item.fullpath === path
+                    ? { ...prev, item: { ...prev.item, size } }
+                    : prev
+            );
+        
+        } catch (error) {
+            console.error("Error fetching folder size:", error);
+            toast.error("Error fetching folder size");
+        }
+    };
 
     return (
         <div>
             {!loading ? (
             <div>
+                <div className="input-wrapper mb-4">
                 <input type="text"
+                    ref={inputRef}
                     placeholder="Search..."
-                    className="w-full px-4 py-2 mb-4 rounded-xl border border-zinc-700 bg-zinc-900 text-white"
+                    className="w-full p-2 rounded-xl border border-zinc-700 bg-zinc-900 text-white"
                     value={searchQuery}
                     onChange={(e) => {
                         const query = e.target.value.toLowerCase();
@@ -638,8 +666,19 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                         setFilteredTVShowsItems(filterMediaItems(TVShowsItems, query));
                     }}
                 />
+                {searchQuery && (
+                    <button
+                    type="button"
+                    onClick={handleClear}
+                    className="clear-btn"
+                    aria-label="Clear input"
+                    >
+                    ×
+                    </button>
+                )}
+                </div>
                 <div id="movies-section" className="p-5 pb-2 bg-zinc-900 rounded-lg">
-                    <h2 className="text-xl font-bold text-center mb-3">Movies</h2>
+                    <h2 className="text-xl font-bold text-zinc-400 text-center mb-3">Movies</h2>
                     <div
                         ref={scrollMoviesRef}
                         onMouseDown={handleMouseDownMovies}
@@ -661,20 +700,17 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                         {!moviesLoading && filteredMoviesItems?.map((item) => (
                             <div
                                 key={item.ttid || item.itemname}
-                                className="media-item w-45 shrink-0 relative"
+                                className="shrink-0 w-45 relative"
                                 onContextMenu={(e) => openMenuAtRightClick(e, item, "movie")}
                             >
-                                <Link
-                                    href={`/movie/${item.ttid}/${encodeURIComponent(item.title)}`}
-                                    draggable={false}
-                                    className="block"
-                                >
-                                    <FallbackImage
-                                        className="h-57 w-full object-cover rounded"
-                                        src={item.poster || ""}
-                                        alt={item.title || item.itemname}
-                                    />
-                                </Link>
+                                <FallbackImage
+                                    className="max-h-57 w-full object-cover rounded"
+                                    src={item.poster || ""}
+                                    alt={item.title || item.itemname}
+                                    onClick={() => {
+                                        setOpenFileExplorer({ isOpen: true, folderPath: item.fullpath });
+                                    }}
+                                />
                                 <button
                                     type="button"
                                     aria-label="More options"
@@ -710,7 +746,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                 </div>
 
                 <div id="tvshows-section" className="p-5 pb-2 bg-zinc-900 rounded-lg mt-6">
-                    <h2 className="text-xl font-bold text-center mb-3">TV Shows</h2>
+                    <h2 className="text-xl font-bold text-zinc-400 text-center mb-3">TV Shows</h2>
                     <div 
                     ref={scrollTVShowsRef}
                         onMouseDown={handleMouseDownSeries}
@@ -732,20 +768,17 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                         {!tvShowsLoading && filteredTVShowsItems?.map((item) => (
                             <div
                                 key={item.ttid || item.itemname}
-                                className="media-item w-45 shrink-0 relative"
+                                className="shrink-0 w-45 relative"
                                 onContextMenu={(e) => openMenuAtRightClick(e, item, "series")}
                             >
-                                <Link
-                                    href={`/series/${item.ttid}/${encodeURIComponent(item.title)}`}
-                                    draggable={false}
-                                    className="block"
-                                >
-                                    <FallbackImage
-                                        className="h-57 w-full object-cover rounded"
-                                        src={item.poster || ""}
-                                        alt={item.title || item.itemname}
-                                    />
-                                </Link>
+                                <FallbackImage
+                                    className="max-h-57 w-full object-cover rounded"
+                                    src={item.poster || ""}
+                                    alt={item.title || item.itemname}
+                                    onClick={() => {
+                                        setOpenFileExplorer({ isOpen: true, folderPath: item.fullpath });
+                                    }}
+                                />
                                 <button
                                     type="button"
                                     aria-label="More options"
@@ -831,7 +864,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                 <div onClick={() => {setRenameModalOpen(false);}} className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
                 <div onClick={(e) => e.stopPropagation()} className="bg-zinc-900 border border-zinc-800 w-full max-w-md rounded-xl p-5 flex flex-col shadow-2xl">
                     <div className="flex items-center justify-between border-b border-zinc-800 pb-3 mb-4">
-                    <label className="block text-sm font-bold text-zinc-400 tracking-wider">Rename Folder</label>
+                    <label className="block text-sm font-bold text-zinc-400 tracking-wider">Rename {renamingItem?.type == FileType.folder ? 'folder' : 'file'}</label>
                     <button 
                         onClick={() => {setRenameModalOpen(false);}}
                         className="text-zinc-400 hover:text-white font-bold cursor-pointer text-sm"
@@ -881,7 +914,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                     </button>
                     </div>
                     <div className="mb-4">
-                    <span className="block text-sm font-bold text-zinc-400 tracking-wider mb-1">Are you sure you want to delete this folder and all its contents?</span>
+                    <span className="block text-sm font-bold text-zinc-400 tracking-wider mb-1">Are you sure you want to delete this {deletingItem?.type == FileType.folder ? 'folder and all its contents' : 'file'}?</span>
                     <span className={`block text-sm font-bold bg-black text-red-400 tracking-wider p-1 mb-1 w-full ${deletingItem?.fullpath?.split(" ").some((word: string) => word.length >= 20) ? "break-all" : "break-words"}`}>{deletingItem?.fullpath}</span>
                     </div>
                     <div className="flex justify-end gap-2 pt-2">
@@ -903,7 +936,13 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                     </div>
                 </div>
                 </div>
-      )}
+            )}
+            {showMetadata && metadataItem && (
+                <MetadataWindow item={metadataItem} onClose={() => {setShowMetadata(false); setMetadataItem(null);}} />
+            )}
+            {openFileExplorer.isOpen && openFileExplorer.folderPath && (
+                <FileExplorerWindow folderPath={openFileExplorer.folderPath} options={options} config={config} onClose={() => setOpenFileExplorer({ isOpen: false, folderPath: null })} updateParentSize={async () => {await updateFolderSize(openFileExplorer.folderPath)}} />
+            )}
         </div>
     );
 }

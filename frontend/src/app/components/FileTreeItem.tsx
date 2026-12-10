@@ -5,7 +5,7 @@ import { toast } from "react-hot-toast";
 import Loading from "../loader";
 import SubsModal from "./SubsModal";
 import EditSubtitlesModal from "./EditSubtitlesModal";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 import ArtPlayer from "./ArtPlayer";
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -148,13 +148,13 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
     if (setLoadingInternal) setLoading(true);
     try {
       const res = await fetch(
-        `${await getApiUrl(window.location.hostname)}/getItems?folder=${encodeURIComponent(itemPath)}`
+        `${await API_URL}/getItems?folder=${encodeURIComponent(itemPath)}`
       );
       if (!res.ok) throw new Error("Could not retrieve contents");
       
       const data = await res.json();
       const sizeres = await fetch(
-        `${await getApiUrl(window.location.hostname)}/getFolderSize?folder=${encodeURIComponent(itemPath)}`
+        `${await API_URL}/getFolderSize?folder=${encodeURIComponent(itemPath)}`
       );
       if (!sizeres.ok) throw new Error("Could not retrieve folder size");
       const sizeData = await sizeres.json();
@@ -183,14 +183,14 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
   const RefreshAllChildren = async () => {
     try {
       // const childrenRes = await fetch(
-      //   `${await getApiUrl(window.location.hostname)}/getItems?folder=${encodeURIComponent(itemPath)}`
+      //   `${await API_URL}/getItems?folder=${encodeURIComponent(itemPath)}`
       // );
       // if (!childrenRes.ok) throw new Error("Could not retrieve contents");
       // const childrenData = await childrenRes.json();
       // setChildren(childrenData.items || []);
       // 1. Fetch only subfolders for the current folder path
       const res = await fetch(
-        `${await getApiUrl(window.location.hostname)}/getItems?folder=${encodeURIComponent(itemPath)}&showFiles=false`
+        `${await API_URL}/getItems?folder=${encodeURIComponent(itemPath)}&showFiles=false`
       );
       if (!res.ok) throw new Error("Could not retrieve contents");
       
@@ -216,7 +216,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
           // B. Crucial: Force the backend API request cascade to dig deeper into this child's subfolders
           try {
             const childRes = await fetch(
-              `${await getApiUrl(window.location.hostname)}/getItems?folder=${encodeURIComponent(childPath)}&showFiles=false`
+              `${await API_URL}/getItems?folder=${encodeURIComponent(childPath)}&showFiles=false`
             );
             if (childRes.ok) {
               const childData = await childRes.json();
@@ -242,7 +242,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
   const RefreshNestedSubTree = async (targetPath: string): Promise<void> => {
     try {
       const res = await fetch(
-        `${await getApiUrl(window.location.hostname)}/getItems?folder=${encodeURIComponent(targetPath)}&showFiles=false`
+        `${await API_URL}/getItems?folder=${encodeURIComponent(targetPath)}&showFiles=false`
       );
       if (!res.ok) return;
       
@@ -285,13 +285,13 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
     try {
       let res;
       if (!isFolderInternal) {
-        res = await fetch(`${await getApiUrl(window.location.hostname)}/deleteFile`, {
+        res = await fetch(`${await API_URL}/deleteFile`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ filePath: itemPath })
         });
       } else {
-        res = await fetch(`${await getApiUrl(window.location.hostname)}/deleteFolder`, {
+        res = await fetch(`${await API_URL}/deleteFolder`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ folder: itemPath })
@@ -316,13 +316,13 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
       try {
         let res;
         if (!isFolderInternal) {
-          res = await fetch(`${await getApiUrl(window.location.hostname)}/renameFile`, {
+          res = await fetch(`${await API_URL}/renameFile`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ filePath: itemPath, newName: newItemName.trim() })
           });
         } else {
-          res = await fetch(`${await getApiUrl(window.location.hostname)}/renameFolder`, {
+          res = await fetch(`${await API_URL}/renameFolder`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ folder: itemPath, newName: newItemName.trim() })
@@ -344,7 +344,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
   const pollArchiveJob = (jobId: string) => {
     const poll = async () => {
       try {
-        const response = await fetch(`${await getApiUrl(window.location.hostname)}/folderDownloadProgress/${jobId}`);
+        const response = await fetch(`${await API_URL}/folderDownloadProgress/${jobId}`);
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Could not retrieve archive progress");
 
@@ -354,7 +354,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
           archivePollRef.current = null;
           setArchiveJob(null);
           toast.success("Archive ready. Download starting...");
-          window.location.href = `${await getApiUrl(window.location.hostname)}/downloadFolderToClient/${jobId}`;
+          window.location.href = `${await API_URL}/downloadFolderToClient/${jobId}`;
         } else if (["cancelled", "failed"].includes(data.status)) {
           if (archivePollRef.current) clearInterval(archivePollRef.current);
           archivePollRef.current = null;
@@ -375,7 +375,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
     if (!archiveJob) return;
     setArchiveJob((current) => current ? { ...current, status: "cancelling" } : current);
     try {
-      await fetch(`${await getApiUrl(window.location.hostname)}/cancelFolderDownload/${archiveJob.job_id}`, { method: "POST" });
+      await fetch(`${await API_URL}/cancelFolderDownload/${archiveJob.job_id}`, { method: "POST" });
     } catch {
       toast.error("Could not cancel archive creation.");
     }
@@ -386,7 +386,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
     
     if (isFolderInternal) {
       try {
-        const response = await fetch(`${await getApiUrl(window.location.hostname)}/downloadFolderToClient`, {
+        const response = await fetch(`${await API_URL}/downloadFolderToClient`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ filePath: itemPath })
@@ -406,7 +406,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
         // 1. Create a hidden, throwaway HTML form element
         const form = document.createElement("form");
         form.method = "POST";
-        form.action = `${await getApiUrl(window.location.hostname)}/downloadFileToClient`;
+        form.action = `${await API_URL}/downloadFileToClient`;
         form.style.display = "none";
 
         // 2. Add the filePath parameter to match application/x-www-form-urlencoded
@@ -547,7 +547,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
     
     async function getBasicDataForItem(path: string): Promise<BasicData> {
       try{
-        const ret = await fetch(`${await getApiUrl(window.location.hostname)}/getBasicData?path=${encodeURIComponent(path)}`);
+        const ret = await fetch(`${await API_URL}/getBasicData?path=${encodeURIComponent(path)}`);
         const result = await ret.json();
         return result.data;
       } catch (error) {
@@ -559,7 +559,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
 
     async function getBasicDataForDirectParent(path: string): Promise<BasicData> {
       try{
-        const ret = await fetch(`${await getApiUrl(window.location.hostname)}/getBasicDataDirectParent?path=${encodeURIComponent(path)}`);
+        const ret = await fetch(`${await API_URL}/getBasicDataDirectParent?path=${encodeURIComponent(path)}`);
         const result = await ret.json();
         return result.data;
       } catch (error) {
@@ -571,7 +571,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
 
     async function getBasicDataForIndirectParent(path: string): Promise<BasicData> {
       try{
-        const ret = await fetch(`${await getApiUrl(window.location.hostname)}/getBasicDataIndirectParent?path=${encodeURIComponent(path)}`);
+        const ret = await fetch(`${await API_URL}/getBasicDataIndirectParent?path=${encodeURIComponent(path)}`);
         const result = await ret.json();
         return result.data;
       } catch (error) {
@@ -918,7 +918,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
         </div>
       )}
       {pageLoading && <Loading />}
-      {isSubsModalOpen && (
+      {/* {isSubsModalOpen && (
         <SubsModal
           pathname={itemPath}
           replacedPath={itemPath.replace(config["MoviesFolder"]+"/", "").replace(config["TVShowsFolder"]+"/", "")}
@@ -938,16 +938,16 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
           options={options}
           config={configuration}
         />
-      )}
-      {isEditSubtitlesModalOpen && (
+      )} */}
+      {/* {isEditSubtitlesModalOpen && (
         <EditSubtitlesModal
           cleanName={cleanName}
           fullPath={itemPath}
           onCancel={() => setIsEditSubtitlesModalOpen(false)}
           onClose={async () => { setIsEditSubtitlesModalOpen(false);await onRefreshParent?.();}}
         />
-      )}
-      {isVideoPlayerOpen && ( 
+      )} */}
+      {/* {isVideoPlayerOpen && ( 
         <div onClick={() => setVideoPlayerOpen(false)} className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
           <div onClick={(e) => e.stopPropagation()} className="bg-zinc-900 border border-zinc-800 w-full max-w-md rounded-xl p-5 flex flex-col shadow-2xl">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3 mb-4">
@@ -963,7 +963,7 @@ export default function FileTreeItem({ name, size, numberOfItems, numberOfFolder
               <ArtPlayer videopath={itemPath} name={itemReplacedPath.split("/").filter((s) => s.length > 0)[0]} type={type} opts={options} />
             </div>
           </div>
-      )}
+      )} */}
     </div>
   );
 }

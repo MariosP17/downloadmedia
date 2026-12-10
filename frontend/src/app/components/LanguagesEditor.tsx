@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Loader from "../loader";
 import toast from "react-hot-toast";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
 type LanguagesEditorProps = {
@@ -28,7 +28,7 @@ function LanguageEntry({ language, add = false, cancelAdd, afterAdd, afterDelete
         
         try{
         setLoading(true);
-        const res = await fetch(`${await getApiUrl(window.location.hostname)}/updateLanguage`, {
+        const res = await fetch(`${await API_URL}/updateLanguage`, {
             method: "PUT",
             headers: {
                 "Content-Type": "application/json",
@@ -51,7 +51,7 @@ function LanguageEntry({ language, add = false, cancelAdd, afterAdd, afterDelete
     const handleSaveAddLanguage = async (newLanguage: { name: string; code: string,id: number }) => {
         try{
         setLoading(true);
-        const res = await fetch(`${await getApiUrl(window.location.hostname)}/addLanguage`, {
+        const res = await fetch(`${await API_URL}/addLanguage`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
@@ -75,7 +75,7 @@ function LanguageEntry({ language, add = false, cancelAdd, afterAdd, afterDelete
     const handleDeleteLanguage = async (languageToDelete: { name: string; code: string,id: number }) => {
         try{
         setLoading(true);
-        const res = await fetch(`${await getApiUrl(window.location.hostname)}/deleteLanguage`, {
+        const res = await fetch(`${await API_URL}/deleteLanguage`, {
             method: "DELETE",
              body: new URLSearchParams({ id: languageToDelete.id.toString() }),
         });
@@ -189,7 +189,7 @@ const [isAdding, setIsAdding] = useState(false);
 //   useEffect(() => {
 //     const fetchLanguages = async () => {
 //       try {
-//         const res = await fetch(`${await getApiUrl(window.location.hostname)}/getLanguages`);
+//         const res = await fetch(`${await API_URL}/getLanguages`);
 //         const data = await res.json();
 //         if (data.success === false) throw new Error(data.message || "Failed to fetch languages");
 //         setLanguages(data.data || []);
@@ -225,7 +225,7 @@ const [isAdding, setIsAdding] = useState(false);
         // Refresh the languages list after adding a new language
         const fetchLanguages = async () => {
             try {
-                const res = await fetch(`${await getApiUrl(window.location.hostname)}/getLanguages`);
+                const res = await fetch(`${await API_URL}/getLanguages`);
                 const data = await res.json();
                 if (data.success === false) throw new Error(data.message || "Failed to fetch languages");
                 setLanguages(data.data || []);
@@ -240,7 +240,7 @@ const [isAdding, setIsAdding] = useState(false);
         // Refresh the languages list after deleting a language
         const fetchLanguages = async () => {
             try {
-                const res = await fetch(`${await getApiUrl(window.location.hostname)}/getLanguages`);
+                const res = await fetch(`${await API_URL}/getLanguages`);
                 const data = await res.json();
                 if (data.success === false) throw new Error(data.message || "Failed to fetch languages");
                 setLanguages(data.data || []);

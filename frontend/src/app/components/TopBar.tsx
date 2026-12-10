@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import SearchDropdown from "./SearchDropdown";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 import { toast } from "react-hot-toast";
 import { SAVED_MEDIA_CHANNEL_NAME, SavedMediaEvent } from "../Utils/savedMediaEvents";
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
@@ -28,7 +28,7 @@ export default function TopBar({
 
   useEffect(() => {
     const fetchSavedMedia = async () => {
-      const apiUrl = await getApiUrl(window.location.hostname);
+      const apiUrl = await API_URL;
       try {
         const healthController = new AbortController();
         const healthTimeout = window.setTimeout(() => healthController.abort(), 2000);

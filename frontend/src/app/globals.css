@@ -305,3 +305,33 @@ input:checked + .slider-options:before {
     transform: rotate(360deg);
   }
 }
+
+.input-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+}
+
+.text-input {
+  padding: 8px 32px 8px 12px; /* Extra right padding prevents text from overlapping the button */
+  font-size: 16px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+
+.clear-btn {
+  position: absolute;
+  right: 8px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  color: #666;
+  padding: 4px;
+}
+
+.clear-btn:hover {
+  color: red;
+}

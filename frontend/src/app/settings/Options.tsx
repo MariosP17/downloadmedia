@@ -3,8 +3,7 @@ import {useState,useEffect} from "react";
 import ComponentLoader from "../componentLoader";
 import OptionType from "./OptionType";
 import { toast } from "react-hot-toast";
-import { getApiUrl } from "../Actions/RestApiConfig";
-
+import { API_URL } from "../Actions/ApiUrl";
 export type Options = {
   [key: string]: any;
 };
@@ -19,7 +18,7 @@ export default function Options() {
         if (disabledSave) return;
         if (!options || Object.keys(options).length === 0) return;
         setLoading(true);
-        await fetch(await getApiUrl(window.location.hostname) + "/updateOptions", {
+        await fetch(await API_URL + "/updateOptions", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -33,7 +32,7 @@ export default function Options() {
     const fetchLanguages = async () => {
         try {
         setLoading(true);
-            const res = await fetch(`${await getApiUrl(window.location.hostname)}/getLanguages`);
+            const res = await fetch(`${await API_URL}/getLanguages`);
             const data = await res.json();
             if (data.success === false) throw new Error(data.message || "Failed to fetch languages");
             const array = data.data.map((lang: { name: string; code: string }) => ({ name: lang.name, code: lang.code }));
@@ -59,7 +58,7 @@ export default function Options() {
         const fetchOptions = async () => {
             try{
                 setLoading(true);
-                const res = await fetch(await getApiUrl(window.location.hostname) + "/getOptions");
+                const res = await fetch(await API_URL + "/getOptions");
                 const data = await res.json();
                 setLoadedOptions(data);
                 setOptions(data);

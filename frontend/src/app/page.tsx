@@ -4,7 +4,7 @@ import ContextMenu from "./components/CustomContextMenu";
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { MediaType } from "../../Props"
-import { getApiUrl } from "./Actions/RestApiConfig";
+import { API_URL } from "./Actions/ApiUrl";
 import { toast } from "react-hot-toast";
 import { SAVED_MEDIA_CHANNEL_NAME, SavedMediaEvent } from "./Utils/savedMediaEvents";
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
@@ -112,7 +112,7 @@ export default function SearchPage() {
           `https://v3-cinemeta.strem.io/catalog/series/top.json`
         );
 
-        const allSavedMediaResponse = await fetch(`${await getApiUrl(window.location.hostname)}/getSavedMediaIds?type=moviesandseries`);
+        const allSavedMediaResponse = await fetch(`${await API_URL}/getSavedMediaIds?type=moviesandseries`);
         const allSavedMediaData = await allSavedMediaResponse.json();
         if (!allSavedMediaData.success) {
           toast.error(`Failed to load saved media IDs: ${allSavedMediaData.message || 'Unknown error'}`);

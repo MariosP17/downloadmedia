@@ -2,23 +2,23 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
+import {FileType, ExistingSubtitle, MediaItem} from "../../../Props";
 import Loader from "../loader";
-import { getApiUrl } from "../Actions/RestApiConfig";
-
+import { API_URL } from "../Actions/ApiUrl";
 
 
 type EditSubsProps = {
-    cleanName: string;
-    fullPath: string;
+    item: MediaItem | ExistingSubtitle;
     onClose: () => void;
     onCancel: () => void;
 };
 
-export default function EditSubtitlesModal({ cleanName, fullPath, onClose, onCancel }: EditSubsProps) {
+export default function EditSubtitlesModal({ item, onClose, onCancel }: EditSubsProps) {
     const [content, setContent] = useState<string>("");
     const [loadedContent, setLoadedContent] = useState<string>("");
     const [loading, setLoading] = useState<boolean>(true);
     const [saving, setSaving] = useState<boolean>(false);
+    const name = 'itemname' in item ? item.itemname : item.name;
 
     useEffect(() => {
         const bodyOverflow = document.body.style.overflow;
@@ -40,8 +40,8 @@ export default function EditSubtitlesModal({ cleanName, fullPath, onClose, onCan
     async function fetchSubtitleContent() {
         try {
             setLoading(true);
-            const apiUrl = await getApiUrl(window.location.hostname);
-            const response = await fetch(`${apiUrl}/getSubtitlesContent?filename=${encodeURIComponent(fullPath)}`);
+            const apiUrl = await API_URL;
+            const response = await fetch(`${apiUrl}/getSubtitlesContent?filename=${encodeURIComponent(item.fullpath)}`);
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || "Could not fetch subtitle info");
             setContent(data.content || "");
@@ -63,11 +63,11 @@ export default function EditSubtitlesModal({ cleanName, fullPath, onClose, onCan
     const saveSubtitleContent = async () => {
         try {
             setSaving(true);
-            const apiUrl = await getApiUrl(window.location.hostname);
+            const apiUrl = await API_URL;
             const response = await fetch(`${apiUrl}/saveSubtitlesContent`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ content, filename: fullPath }),
+                body: JSON.stringify({ content, filename: item.fullpath  }),
             });
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || "Could not save subtitle info");
@@ -95,7 +95,7 @@ export default function EditSubtitlesModal({ cleanName, fullPath, onClose, onCan
             <div className="flex  w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl" onClick={(event) => event.stopPropagation()}>
                 
                 <div className="flex-shrink-0 border-b border-zinc-800 p-4 justify-between flex items-center">
-                    <h2 className="text-lg font-semibold text-zinc-100">Edit Subtitles: <span className={`text-blue-400 ${applyBreak(cleanName)}`}>{cleanName}</span></h2>
+                    <h2 className="text-lg font-semibold text-zinc-100">Edit Subtitles: <span className={`text-blue-400 ${applyBreak(name)}`}>{name}</span></h2>
                     <div className="flex gap-2"><button 
                         onClick={() => {onCancel();}}
                         className="text-zinc-400 hover:text-white font-bold cursor-pointer text-sm"

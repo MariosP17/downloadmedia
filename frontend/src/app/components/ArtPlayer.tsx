@@ -2,14 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import Artplayer from "artplayer";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 import ComponentLoader from "../componentLoader";
 import { toast } from "react-hot-toast";
+import { MediaItem } from "../../../Props";
 
 interface ArtPlayerProps {
-    videopath: string;
-    name: string;
-    type: string;
+    item: MediaItem;
     opts: Record<string, any>
 }
 
@@ -27,7 +26,7 @@ type SubtitleResponse = {
 };
 
 
-export default function ArtPlayerPlayer({ videopath, name, type,opts }: ArtPlayerProps) {
+export default function ArtPlayerPlayer({ item,opts }: ArtPlayerProps) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const isPhone = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
     const playerRef = useRef<Artplayer | null>(null);
@@ -36,7 +35,7 @@ export default function ArtPlayerPlayer({ videopath, name, type,opts }: ArtPlaye
 
      async function getName(path: string) : Promise<string | undefined> {
         try {
-            const ret = await fetch(`${await getApiUrl(window.location.hostname)}/getBasicData?path=${encodeURIComponent(path)}`);
+            const ret = await fetch(`${await API_URL}/getBasicData?path=${encodeURIComponent(path)}`);
             if (!ret.ok) {
                 throw new Error(`HTTP error! status: ${ret.status}`);
             }
@@ -53,7 +52,7 @@ export default function ArtPlayerPlayer({ videopath, name, type,opts }: ArtPlaye
     }
 
   const getEpisodeName =async (): Promise<string | undefined> => {
-    const title = await getName(videopath);
+    const title = await getName(item.fullpath);
     if ( title === undefined) {
         console.error("Episode name is undefined. Cannot fetch episode name.");
         toast.error("Episode name is undefined. Cannot fetch episode name.");
@@ -63,17 +62,17 @@ export default function ArtPlayerPlayer({ videopath, name, type,opts }: ArtPlaye
   };
 
     const getUrl = async (apiUrl: string) => {
+        const type = item.episodeInfo ? "Episode" : "Movie";
         if (!isPhone) {
-            return `${apiUrl}/stream?filePath=${encodeURIComponent(videopath)}`;
+            return `${apiUrl}/stream?filePath=${encodeURIComponent(item.fullpath)}`;
         } else {
-            const MovieOrEpisodeName = type === "movie" ? name.replace(/\s*\(\d{4}\).*$/, "") : await getEpisodeName();
-            if (!MovieOrEpisodeName) {
+            if (!item.title) {
                 toast.error("Movie or Episode name is not provided");
                 console.error("Movie or Episode name is not provided");
-                return `${apiUrl}/stream?filePath=${encodeURIComponent(videopath)}`;
+                return `${apiUrl}/stream?filePath=${encodeURIComponent(item.fullpath)}`;
             }
             try{
-                const response = await fetch(`${apiUrl}/getJellyfinMediaId?name=${encodeURIComponent(MovieOrEpisodeName)}&type=${encodeURIComponent(type === "movie" ? "Movie" : "Episode")}&seriesName=${encodeURIComponent(name.replace(/\s*\(\d{4}\).*$/, "") || "")}`, { method: "GET" });
+                const response = await fetch(`${apiUrl}/getJellyfinMediaId?name=${encodeURIComponent(item.title)}&type=${encodeURIComponent(type)}${item.episodeInfo?.seriesTitle ? `&seriesName=${encodeURIComponent(item.episodeInfo.seriesTitle)}` : ""}`, { method: "GET" });
                 if (!response.ok) {
                     const errorData = await response.json().catch(() => null);
                     throw new Error(errorData?.error || "Failed to get Jellyfin media ID");
@@ -114,7 +113,7 @@ export default function ArtPlayerPlayer({ videopath, name, type,opts }: ArtPlaye
                 const message = error instanceof Error ? error.message : "Unknown error";
                 toast.error(`Unable to start Jellyfin playback: ${message}`);
                 console.error("Error fetching Jellyfin media ID:", error);
-                return `${apiUrl}/stream?filePath=${encodeURIComponent(videopath)}`;
+                return `${apiUrl}/stream?filePath=${encodeURIComponent(item.fullpath)}`;
             }
         }
     };
@@ -142,14 +141,14 @@ export default function ArtPlayerPlayer({ videopath, name, type,opts }: ArtPlaye
 
         const initialise = async () => {
             try {
-                const apiUrl = await getApiUrl(window.location.hostname);
+                const apiUrl = await API_URL;
                 await createPlayer(apiUrl);
                 
                 const player = playerRef.current;
                 if (!player) return;
                 player.notice.show = "Loading subtitles...";
                 const response = await fetch(
-                    `${apiUrl}/subtitles?filePath=${encodeURIComponent(videopath)}`,
+                    `${apiUrl}/subtitles?filePath=${encodeURIComponent(item.fullpath)}`,
                     { signal: abortController.signal },
                 );
                 if (!response.ok) {
@@ -158,7 +157,7 @@ export default function ArtPlayerPlayer({ videopath, name, type,opts }: ArtPlaye
                 const data: SubtitleResponse[] = await response.json();
                 const videoSubs = data.map((sub) => ({
                     url: sub.index !== undefined
-                        ? `${apiUrl}/subtitle/embedded?videoPath=${encodeURIComponent(videopath)}&trackIndex=${sub.index}`
+                        ? `${apiUrl}/subtitle/embedded?videoPath=${encodeURIComponent(item.fullpath)}&trackIndex=${sub.index}`
                         : `${apiUrl}/subtitle?filePath=${encodeURIComponent(sub.filepath)}`,
                     lang: sub.lang,
                     label: sub.label,
@@ -373,7 +372,7 @@ export default function ArtPlayerPlayer({ videopath, name, type,opts }: ArtPlaye
             playerRef.current?.destroy(false);
             playerRef.current = null;
         };
-    }, [videopath]);
+    }, [item]);
 
     return (
         <div className="relative">

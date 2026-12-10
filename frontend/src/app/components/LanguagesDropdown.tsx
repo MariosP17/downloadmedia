@@ -1,8 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react";
-import { getApiUrl } from "../Actions/RestApiConfig";
-
+import { API_URL } from "../Actions/ApiUrl";
 type LanguagesDropdownProps = {
   value: string;
   onChange?: (newValue: string) => void;
@@ -14,7 +13,7 @@ export function LanguagesDropdown({ value, onChange }: LanguagesDropdownProps) {
   useEffect(() => {
     const fetchLanguages = async () => {
       try {
-        const res = await fetch(`${await getApiUrl(window.location.hostname)}/getLanguages`);
+        const res = await fetch(`${await API_URL}/getLanguages`);
         const data = await res.json();
         if (data.success === false) throw new Error(data.message || "Failed to fetch languages");
         setLanguages(data.data || []);

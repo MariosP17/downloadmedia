@@ -5,7 +5,7 @@ import ComponentLoader from "../componentLoader";
 import OptionType from "./OptionType";
 import { toast } from "react-hot-toast";
 import * as MediaServersConfig from "../Actions/MediaServersConfig";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 import UsersComponent from "../components/UsersComponent";
 import { User, UsersOrigin } from "../../../Props";
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
@@ -83,7 +83,7 @@ export default function RestApiConfiguration() {
             }, 2000);
             try {
                 // const healthResponse = await fetch(`${plexUrl}/identity`, {
-                    const healthResponse = await fetch(`${await getApiUrl(window.location.hostname)}/checkPlex?url=${encodeURIComponent(plexUrl)}`, {
+                    const healthResponse = await fetch(`${await API_URL}/checkPlex?url=${encodeURIComponent(plexUrl)}`, {
                     signal: healthController.signal,
                 });
                 if (!healthResponse.ok) {
@@ -140,7 +140,7 @@ export default function RestApiConfiguration() {
 
     const checkPlexApiKey = async (apiKey: string): Promise<boolean> => {
      try {
-            const response = await fetch(`${await getApiUrl(window.location.hostname)}/checkPlexApiKey`, {
+            const response = await fetch(`${await API_URL}/checkPlexApiKey`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -170,7 +170,7 @@ export default function RestApiConfiguration() {
             }, 2000);
             try {
                 // const healthResponse = await fetch(`${jellyfinUrl}/System/Ping`, {
-                    const healthResponse = await fetch(`${await getApiUrl(window.location.hostname)}/checkJellyfin?url=${encodeURIComponent(jellyfinUrl)}`, {
+                    const healthResponse = await fetch(`${await API_URL}/checkJellyfin?url=${encodeURIComponent(jellyfinUrl)}`, {
                     signal: healthController.signal,
                 });
                 if (!healthResponse.ok) {
@@ -226,7 +226,7 @@ export default function RestApiConfiguration() {
 
     const checkJellyfinApiKey = async (apiKey: string): Promise<boolean> => {
         try {
-            const response = await fetch(`${await getApiUrl(window.location.hostname)}/checkJellyfinApiKey`, {
+            const response = await fetch(`${await API_URL}/checkJellyfinApiKey`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -372,7 +372,7 @@ export default function RestApiConfiguration() {
 
     const getJellyfinUsers : () => Promise<User[]> = async () => {
         try {
-            const response = await `${await getApiUrl(window.location.hostname)}/getJellyfinUsers`;
+            const response = await `${await API_URL}/getJellyfinUsers`;
             const users = await fetch(response);
             if (!users.ok) {
                 throw new Error((await users.json()).error || "Failed to fetch Jellyfin users");
@@ -397,7 +397,7 @@ export default function RestApiConfiguration() {
 
     const AddJellyfinUser : (username: string, password: string) => Promise<void> = async (username, password) => {
         try {
-            const response = await fetch(`${await getApiUrl(window.location.hostname)}/addJellyfinUser`, {
+            const response = await fetch(`${await API_URL}/addJellyfinUser`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -416,7 +416,7 @@ export default function RestApiConfiguration() {
 
     const DeleteJellyfinUser : (id: string) => Promise<void> = async (id) => {
         try {
-            const response = await fetch(`${await getApiUrl(window.location.hostname)}/deleteJellyfinUser/${id}`, {
+            const response = await fetch(`${await API_URL}/deleteJellyfinUser/${id}`, {
                 method: "DELETE",
                 headers: {
                     "Content-Type": "application/json",
@@ -434,7 +434,7 @@ export default function RestApiConfiguration() {
 
     const EditJellyfinUser : (id: string, name: string, password: string) => Promise<void> = async (id, name, password) => {
         try {
-            const response = await fetch(`${await getApiUrl(window.location.hostname)}/updateJellyfinUser/${id}`, {
+            const response = await fetch(`${await API_URL}/updateJellyfinUser/${id}`, {
                 method: "PUT",
                 headers: {
                     "Content-Type": "application/json",
@@ -445,7 +445,7 @@ export default function RestApiConfiguration() {
                 throw new Error(`Failed to edit Jellyfin user: ${response.statusText}`);
             }
             if (password && password.trim() !== "") {
-                const passwordResponse = await fetch(`${await getApiUrl(window.location.hostname)}/updateJellyfinUserPassword/${id}`, {
+                const passwordResponse = await fetch(`${await API_URL}/updateJellyfinUserPassword/${id}`, {
                     method: "PUT",
                     headers: {
                         "Content-Type": "application/json",

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import ComponentLoader from "../componentLoader";
-import { getApiUrl, getApiServiceName } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
+import { getApiServiceName } from "../Actions/RestApiConfig";
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
 export default function LogComponent() {
@@ -71,7 +72,7 @@ export default function LogComponent() {
       let newChunk: string[] = [];
 
       do {
-        const url = new URL(`${await getApiUrl(window.location.hostname)}/getLogs`);
+        const url = new URL(`${await API_URL}/getLogs`);
         url.searchParams.set("service", await getApiServiceName());
         if (nextCursor) url.searchParams.set("cursor", nextCursor);
         if (effectiveDate) url.searchParams.set("date", effectiveDate);

@@ -4,7 +4,7 @@ import ComponentLoader from "../componentLoader";
 import OptionType from "./OptionType";
 import { toast } from "react-hot-toast";
 // import { saveRestApiConfig, getRestApiConfig } from "../Actions/RestApiConfig";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 export type Configuration = {
   [key: string]: any;
 };
@@ -18,7 +18,7 @@ export default function Configuration() {
         
         try{
             setLoading(true);
-            const response = await fetch(await getApiUrl(window.location.hostname) + "/updateConfiguration", {
+            const response = await fetch(await API_URL + "/updateConfiguration", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
@@ -51,7 +51,7 @@ export default function Configuration() {
         const fetchConfiguration = async () => {
             setLoading(true); 
             try{
-                const res = await fetch(await getApiUrl(window.location.hostname) + "/getConfiguration");
+                const res = await fetch(await API_URL + "/getConfiguration");
                 const data = await res.json();
                 setLoadedConfig(data);
                 setConfig(data);

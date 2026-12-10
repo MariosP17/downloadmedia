@@ -4,7 +4,7 @@ import { useEffect, useState,useRef } from "react";
 import { toast } from "react-hot-toast";
 import MediaExplorer from "./MediaExplorer";
 import { AnimatedNumber } from "../components/AnimatedNumber";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 import { parseSizeToBytes } from "../../../Props";
 
 
@@ -26,7 +26,7 @@ export default function MediaExplorerPage() {
   
   const fetchUsageStats = async () => {
     try {
-      const res = await fetch(`${await getApiUrl(window.location.hostname)}/getUsageStats`);
+      const res = await fetch(`${await API_URL}/getUsageStats`);
       if (!res.ok) throw new Error((await res.json()).error || "Failed to fetch usage stats");
       const data = await res.json();
       setUsageStats(data);
@@ -39,7 +39,7 @@ export default function MediaExplorerPage() {
   const fetchConfig = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${await getApiUrl(window.location.hostname)}/getConfiguration`);
+      const res = await fetch(`${await API_URL}/getConfiguration`);
       if (!res.ok) throw new Error((await res.json()).error || "Failed to fetch config");
       const data = await res.json();
       setConfig(data);
@@ -55,7 +55,7 @@ export default function MediaExplorerPage() {
   const fetchOptions = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${await getApiUrl(window.location.hostname)}/getOptions`);
+      const res = await fetch(`${await API_URL}/getOptions`);
       if (!res.ok) throw new Error((await res.json()).error || "Failed to fetch options");
       const data = await res.json();
       setOptions(data || []);

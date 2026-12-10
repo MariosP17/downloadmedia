@@ -2,7 +2,7 @@
 import FallbackImage from "../components/fallbackimg";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useRef, Suspense } from "react";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 import { toast } from "react-hot-toast";
 import CustomContextMenu from "../components/CustomContextMenu";
 import { MediaType } from "../../../Props";
@@ -135,7 +135,7 @@ function SearchResultsList() {
           `https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeURIComponent(query)}.json`
         );
 
-        const allMediaSavedIdsResponse = await fetch(await getApiUrl(window.location.hostname) + '/getSavedMediaIds?type=moviesandseries');
+        const allMediaSavedIdsResponse = await fetch(await API_URL + '/getSavedMediaIds?type=moviesandseries');
         const allMediaSavedIds = await allMediaSavedIdsResponse.json();
         if (!allMediaSavedIds.success) {
           toast.error(`Failed to load saved media IDs: ${allMediaSavedIds.message || 'Unknown error'}`);

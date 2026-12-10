@@ -6,7 +6,7 @@ import { useSyncedLocalStorage } from "../Utils/useSyncedLocalStorage";
 import { useRouter } from "next/navigation";
 import Loader from "../loader";
 import FolderTree from "../components/FoldersTree";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 import Link from "next/link";
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -72,7 +72,7 @@ export default function BatchDownloadPage() {
   useEffect(() => {
     const fetchConfiguration = async () => {
       try {
-        const res = await fetch(`${await getApiUrl(window.location.hostname)}/getConfiguration`);
+        const res = await fetch(`${await API_URL}/getConfiguration`);
         if (!res.ok) throw new Error((await res.json()).error || "Failed to fetch configuration");
         const configData = await res.json();
         if (!configData["MoviesFolder"] || !configData["TVShowsFolder"]) throw new Error("Invalid configuration data");
@@ -85,7 +85,7 @@ export default function BatchDownloadPage() {
     };
     const fetchOptions = async () => {
       try {
-        const res = await fetch(`${await getApiUrl(window.location.hostname)}/getOptions`);
+        const res = await fetch(`${await API_URL}/getOptions`);
         if (!res.ok) throw new Error((await res.json()).error || "Failed to fetch options");
         const optionsData = await res.json();
         setOptions(optionsData);
@@ -104,10 +104,10 @@ export default function BatchDownloadPage() {
 
   const loadRootFolders = async () => {
     try {
-      const res1 = await fetch(`${await getApiUrl(window.location.hostname)}/getItems?folder=${configuration["MoviesFolder"]}&showFiles=false`);
+      const res1 = await fetch(`${await API_URL}/getItems?folder=${configuration["MoviesFolder"]}&showFiles=false`);
       if (!res1.ok) throw new Error();
       const data1 = await res1.json();
-      const res2 = await fetch(`${await getApiUrl(window.location.hostname)}/getItems?folder=${configuration["TVShowsFolder"]}&showFiles=false`);
+      const res2 = await fetch(`${await API_URL}/getItems?folder=${configuration["TVShowsFolder"]}&showFiles=false`);
       if (!res2.ok) throw new Error();
       const data2 = await res2.json();
       const data = [data1 , data2 ];
@@ -119,7 +119,7 @@ export default function BatchDownloadPage() {
 
   const fetchProgress = async () => {
     try {
-    const res = await fetch(`${await getApiUrl(window.location.hostname)}/getBatchProgressStore`);
+    const res = await fetch(`${await API_URL}/getBatchProgressStore`);
     if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
     const data = await res.json();
     if (data && Object.keys(data).length > 0) {
@@ -375,7 +375,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
       return { exists: false, path: "" }; // If we couldn't construct a valid path, return false
     }
     try {
-      const existsRes = await fetch(`${await getApiUrl(window.location.hostname)}/destinationExists`, {
+      const existsRes = await fetch(`${await API_URL}/destinationExists`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ destination: pathToCheck })
@@ -425,12 +425,12 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
   const openModal = async () => {
     setIsModalOpen(true);
     try {
-      const res1 = await fetch(`${await getApiUrl(window.location.hostname)}/getFolderInfo?folder=${configuration["MoviesFolder"]}`);
+      const res1 = await fetch(`${await API_URL}/getFolderInfo?folder=${configuration["MoviesFolder"]}`);
       if (!res1.ok) {
         throw new Error((await res1.json()).error || `Failed to get items from server`);
       }
       const data1 = await res1.json();
-      const res2 = await fetch(`${await getApiUrl(window.location.hostname)}/getFolderInfo?folder=${configuration["TVShowsFolder"]}`);
+      const res2 = await fetch(`${await API_URL}/getFolderInfo?folder=${configuration["TVShowsFolder"]}`);
       if (!res2.ok) {
         throw new Error((await res2.json()).error || `Failed to get items from server`);
       }
@@ -458,7 +458,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
       if (!configuration || !editableFolderPath.trim()) return;
   
       try {
-        const res = await fetch(`${await getApiUrl(window.location.hostname)}/createFolder`, {
+        const res = await fetch(`${await API_URL}/createFolder`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ folder: temporarySelectedPath })
@@ -481,7 +481,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
     const pathValue = targetPath ? `${targetPath}/${newFolderName.trim()}` : newFolderName.trim();
 
     try {
-      const res = await fetch(`${await getApiUrl(window.location.hostname)}/createFolder`, {
+      const res = await fetch(`${await API_URL}/createFolder`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ folder: pathValue })
@@ -516,7 +516,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
 
       try{
         const filteredItems : HydratedItem[] = items.filter(item => checkedItems.has(`${item.infoHash}-${item.fileIdx}-${item.ttid}`));
-        const res = await fetch(`${await getApiUrl(window.location.hostname)}/batchDownload`, {
+        const res = await fetch(`${await API_URL}/batchDownload`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -566,7 +566,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
     }
     else if (serverStatus === "Downloading") {
       try{
-        const res = await fetch(`${await getApiUrl(window.location.hostname)}/cancelBatch`, {
+        const res = await fetch(`${await API_URL}/cancelBatch`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ task_ids: taskIds })
@@ -582,7 +582,7 @@ const handleRemoveItem = (e: React.MouseEvent<HTMLButtonElement>, infoHash: stri
 
   const checkBatchProgress = async (taskIds: string[]) => {
     try {
-      const res = await fetch(`${await getApiUrl(window.location.hostname)}/batchProgress`, {
+      const res = await fetch(`${await API_URL}/batchProgress`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ task_ids: taskIds })

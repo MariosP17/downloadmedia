@@ -34,6 +34,7 @@ from backend.FileBasicData.FileBasicData import FileBasicData
 import backend.Abstract.Responses as resp
 from Jellyfin.JellyfinActions import *
 from Plex.PlexActions import *
+from backend.Utils.Enums import FileType
 
 load_dotenv()
 
@@ -277,7 +278,7 @@ def download_subtitle():
             print(f"Success! Subtitle securely saved to disk as '{filepath}'")
             refresh_all_libraries()  # Refresh libraries after subtitle download
             write_refresh_libraries_log(initiator="file_download")
-        return {"name": filename, "size": format_size(os.path.getsize(filepath))}, 200
+        return {"name": filename, "size": format_size(os.path.getsize(filepath)), "fullpath": filepath}, 200
     else:
         print("Failed to stream the raw subtitle file from the generated link.")
         return {"error": "Failed to stream the raw subtitle file from the generated link."}, 500
@@ -1461,7 +1462,7 @@ def get_items():
                         "name": filename + "/",
                         "size": format_size(total_size), 
                         "numberOfItems": len(os.listdir(filepath)),
-                        "numberOfFolders": len([d for d in os.listdir(filepath) if os.path.isdir(os.path.join(filepath, d))])
+                        "numberOfFolders": len([d for d in os.listdir(filepath) if os.path.isdir(os.path.join(filepath, d))]),
                     })
                     
             elif os.path.isfile(filepath) and show_files:
@@ -1469,7 +1470,7 @@ def get_items():
                 if EPISODE_REGEX.search(filename) and filename.lower().endswith(('.mp4', '.mkv', '.avi', '.mov', '.wmv')):
                     files_matching.append({"name": filename, "size": format_size(os.path.getsize(filepath))})
                 else:
-                    files_other.append({"name": filename, "size": format_size(os.path.getsize(filepath))})
+                    files_other.append({"name": filename, "size": format_size(os.path.getsize(filepath)), "fullpath": filepath})
 
         # 1. Sort the matching files cleanly by Season number, then Episode number
         files_matching.sort(key=lambda x: extract_season_episode(x['name'] if isinstance(x, dict) else x))
@@ -1573,6 +1574,7 @@ def get_items_with_data():
                     "numberOfItems": num_items,
                     "numberOfFolders": num_folders,
                     "fullpath": path,
+                    "type": FileType.folder.value
                 }
 
                 if isSeriesFolder(path):
@@ -1631,6 +1633,7 @@ def get_items_with_data():
                 "itemname": pathname,
                 "size": format_size(os.path.getsize(path)),
                 "fullpath": path,
+                "type": FileType.file.value
                 }
 
                 basic_data = fbdut.getBasicMediaData(db_connection_string, path)
@@ -1953,6 +1956,8 @@ def rename_file():
 
     try:
         os.rename(full_file_path, new_file_path)
+        if (fbdut.exists(getConfigurationInternal().get("DBConnectionString", ""), full_file_path)):
+            performAction(fbdut.renameBasicMediaData, old_path=full_file_path, new_path=new_file_path)
         return jsonify({"message": "File renamed successfully"}), 200
     except OSError as e:
         return jsonify({"error": str(e)}), 500

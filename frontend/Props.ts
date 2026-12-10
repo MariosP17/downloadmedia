@@ -65,6 +65,22 @@ export const OptionsNames : Record<string, string> =
 
 };
 
+export const MetadataNames : Record<string, string> =
+{
+    "itemname" : "Item Name",
+    "fullpath" : "Full Path",
+    "numberOfFolders" : "Number of Folders",
+    "numberOfItems" : "Number of Items",
+    "size" : "Size",
+    "ttid" : "TTID",
+    "title" : "Title",
+    "poster" : "Poster",
+    "episodeInfo.seriesTtid" : "Series TTID",
+    "episodeInfo.season" : "Season",
+    "episodeInfo.episode" : "Episode",
+    "episodeInfo.seriesTitle" : "Series Title"
+};
+
 export const isVideoExtension = (fileName: string) => {
     const ext = fileName.split(".").pop()?.toLowerCase() || "";
     const videoExtensions = ["mp4", "mkv", "avi", "mov", "wmv", "flv", "webm"];
@@ -75,9 +91,20 @@ export const cleanExtension = (fileName: string) => {
     return fileName.replace(/\.[^/.]+$/, "");
 };
 
+export const isSubtitleExtension = (fileName: string) => {
+    const ext = fileName.split(".").pop()?.toLowerCase() || "";
+    const subtitleExtensions = ["srt", "sub", "ass", "vtt"];
+    return subtitleExtensions.includes(ext);
+}
+
 export enum MediaType {
     movie = 1,
     series = 2,
+}
+
+export enum FileType{
+    file = 1,
+    folder = 2
 }
 
 export type User = {
@@ -112,4 +139,39 @@ export const parseSizeToBytes = (value: string) => {
   };
 
   return amount * (multipliers[unit] ?? 0);
+};
+
+export type records = {
+    [key: string]: any;
+}
+
+export interface MediaItem {
+  itemname: string;
+  fullpath: string;
+  numberOfFolders?: number;
+  numberOfItems?: number;
+  size: string;
+  ttid: string;
+  title: string;
+  poster?: string;
+  type: FileType;
+  episodeInfo?: {
+    seriesTtid?: string;
+    season: number;
+    episode: number;
+    seriesTitle?: string;
+  };
+}
+
+export interface ExistingSubtitle {
+	name: string;
+	size: string;
+	fullpath: string;
+};
+
+export function applyBreak(name: string): string {
+    if (name.split(" ").some(word => word.length > 20)) {
+        return "break-all";
+    }
+    return "break-words";
 };

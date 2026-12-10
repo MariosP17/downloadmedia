@@ -2,14 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
-import { isVideoExtension,cleanExtension } from "../../../Props";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { isVideoExtension,cleanExtension, MediaItem, records, FileType, ExistingSubtitle } from "../../../Props";
+import { API_URL } from "../Actions/ApiUrl";
 import  EditSubtitlesModal  from "./EditSubtitlesModal";
-
-type ExistingSubtitle = {
-	name: string;
-	size: string;
-};
 
 type SubtitleResult = {
 	id?: string;
@@ -22,18 +17,14 @@ type SubtitleResult = {
 };
 
 type SubsModalProps = {
-	pathname: string;
-	replacedPath: string;
-	ttid: string;
+	item: MediaItem;
 	onClose: () => void;
 	onChanged?: () => void;
-    isEpisode?: boolean;
-	isEpisodeInFolderOrFile?: boolean;
-    options: Record<string, any>
-	config: Record<string, any>
+    options: records
+	config: records
 };
 
-export default function SubsModal({ pathname, replacedPath, ttid, onClose, onChanged, isEpisode =false,isEpisodeInFolderOrFile =false,options,config }: SubsModalProps) {
+export default function SubsModal({ item, onClose, onChanged, options,config }: SubsModalProps) {
 	const [existingSubs, setExistingSubs] = useState<ExistingSubtitle[]>([]);
 	const [results, setResults] = useState<SubtitleResult[]>([]);
 	const [language, setLanguage] = useState("en");
@@ -46,14 +37,12 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 	const [deleting, setDeleting] = useState<string | null>(null);
 	const [editModalOpen, setEditModalOpen] = useState(false);
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-	const [subtitleToEdit, setSubtitleToEdit] = useState<string | null>(null);
-    const [subtitleToDelete, setSubtitleToDelete] = useState<string | null>(null);
+	const [subtitleToEdit, setSubtitleToEdit] = useState<ExistingSubtitle | null>(null);
+    const [subtitleToDelete, setSubtitleToDelete] = useState<ExistingSubtitle | null>(null);
 	const [subtitleInfo, setSubtitleInfo] = useState<any>({});
 	const [embeddedSubs, setEmbeddedSubs] = useState<string[]>([]);
 
-	const isFile = isVideoExtension(pathname.split("/").pop() || "");
-	const isMovieItem = isFile && !isEpisodeInFolderOrFile
-
+	const isEpisodeFileNotInFolder = item.type === FileType.file && item.fullpath.replace(config["TVShowsFolder"]+"/","").split("/").length === 3;
 
 	useEffect(() => {
 		const bodyOverflow = document.body.style.overflow;
@@ -76,15 +65,14 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 		setLoadingExisting(true);
 		try {
 			const response = await fetch(
-				await getApiUrl(window.location.hostname) + `/getItems?folder=${encodeURIComponent(isEpisode ? pathname.split("/").slice(0, -1).join("/") : replacedPath.split("/").length === 2 ? pathname.split("/").slice(0, -1).join("/") : pathname)}&onlySubs=true`
+				await API_URL + `/getItems?folder=${encodeURIComponent(item.type === FileType.folder ? item.fullpath : item.fullpath.split("/").slice(0, -1).join("/"))}&onlySubs=true`
 			);
 			const data = await response.json();
 			if (!response.ok) throw new Error(data.error || "Could not load subtitles");
 			setLoadingSubtitlesError(false);
-			const filename = pathname.split("/").pop() || "";
-			const cleanedPathname = filename.split(".").slice(0, -1).join(".") || "";
+			const cleanedPathname = item.type === FileType.file ? cleanExtension(item.itemname || "") :  "";
 			setExistingSubs(
-				(data.items || []).filter((item: ExistingSubtitle) => !isEpisodeInFolderOrFile ? item.name.includes(cleanedPathname) : true)
+				(data.items || []).filter((item: ExistingSubtitle) => isEpisodeFileNotInFolder ? item.name.includes(cleanedPathname) : true)
 			);
 		} catch (error) {
 			setLoadingSubtitlesError(true);
@@ -96,12 +84,12 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 
 	const getMovieFilePathOrEpisodeFilePathFromFolder = async (folderPath: string): Promise<string> => {
 		try {
-			const response = await fetch(await getApiUrl(window.location.hostname) + `/getItems?folder=${encodeURIComponent(folderPath)}`);
+			const response = await fetch(await API_URL + `/getItems?folder=${encodeURIComponent(folderPath)}`);
 			const data = await response.json();
 			if (!response.ok) throw new Error(data.error || "Could not fetch items from folder");
-			const movieFile = (data.items || []).find((item: ExistingSubtitle) => /\.(mp4|mkv|avi|mov|wmv)$/i.test(item.name));
-			if (!movieFile) throw new Error("No movie file found in the folder");
-			return `${folderPath}/${movieFile.name}`;
+			const videoFile = (data.items || []).find((item: any) => isVideoExtension(item.name));
+			if (!videoFile) throw new Error("No video file found in the folder");
+			return `${folderPath}/${videoFile.name}`;
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Could not fetch movie file from folder");
 			throw error;
@@ -111,16 +99,16 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 	const getEmbeddedSubs = async () => {
 		setLoadingEmbedded(true);
 		try {
-			let finalpathname = pathname;
-			if ((pathname.toLowerCase().startsWith(config["MoviesFolder"].toLowerCase()) && pathname.toLowerCase().replace(config["MoviesFolder"].toLowerCase()+"/", "").split("/").length === 1) || (pathname.toLowerCase().startsWith(config["TVShowsFolder"].toLowerCase()) && pathname.toLowerCase().replace(config["TVShowsFolder"].toLowerCase()+"/", "").split("/").length === 3 && !isEpisode)) {
+			let finalpathname = item.fullpath;
+			if (item.type === FileType.folder) {
 				try {
-				finalpathname = await getMovieFilePathOrEpisodeFilePathFromFolder(pathname);
+				finalpathname = await getMovieFilePathOrEpisodeFilePathFromFolder(item.fullpath);
 				} catch (error) {
 					setLoadingEmbeddedError(true);
 					return [];
 				}
 			}
-			const response = await fetch(await getApiUrl(window.location.hostname) + `/getEmbeddedSubtitles`,{
+			const response = await fetch(await API_URL + `/getEmbeddedSubtitles`,{
 				body: JSON.stringify({ file: finalpathname }),
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
@@ -140,7 +128,7 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 
 	const fetchLanguages = async () => {
 		try {
-			const res = await fetch(`${await getApiUrl(window.location.hostname)}/getLanguages`);
+			const res = await fetch(`${await API_URL}/getLanguages`);
 			const data = await res.json();
 			if (data.success === false) throw new Error(data.message || "Failed to fetch languages");
 			setLanguages(data.data || []);
@@ -154,11 +142,11 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 		void loadExistingSubs(); // eslint-disable-line react-hooks/set-state-in-effect
 		void fetchLanguages(); // eslint-disable-line react-hooks/set-state-in-effect
 		void getEmbeddedSubs(); // eslint-disable-line react-hooks/set-state-in-effect
-	}, [pathname]);
+	}, [item]);
 
 	async function fetchSubtitleInfo() {
 		try {
-			const response = await fetch(await getApiUrl(window.location.hostname) + `/getOpenSubtitlesInfo`);
+			const response = await fetch(await API_URL + `/getOpenSubtitlesInfo`);
 			const data = await response.json();
 			if (!response.ok) throw new Error(data.error || "Could not fetch subtitle info");
 			setSubtitleInfo(data.data || {});
@@ -173,14 +161,14 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 	const deleteSubtitle = async () => {
 		if (!subtitleToDelete) return;
 		try {
-			const response = await fetch(await getApiUrl(window.location.hostname) + "/deleteFile", {
+			const response = await fetch(await API_URL + "/deleteFile", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ filePath: isEpisode || isMovieItem ? `${pathname.split("/").slice(0, -1).join("/")}/${subtitleToDelete}` : `${pathname}/${subtitleToDelete}` }),
+				body: JSON.stringify({ filePath: subtitleToDelete.fullpath }),
 			});
 			const data = await response.json();
 			if (!response.ok) throw new Error(data.error || "Could not delete subtitle");
-			setExistingSubs((current) => current.filter((subtitle) => subtitle.name !== subtitleToDelete));
+			setExistingSubs((current) => current.filter((subtitle) => subtitle.fullpath !== subtitleToDelete.fullpath));
 			onChanged?.();
 			toast.success("Subtitle deleted");
 		} catch (error) {
@@ -193,15 +181,15 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 	};
 
 	const searchSubtitles = async () => {
-		if (!ttid) {
-			toast.error("No title ID is available for subtitle search");
+		if (!item.ttid) {
+			toast.error("No ID is available for subtitle search");
 			return;
 		}
 
 		setSearching(true);
 		try {
 			const response = await fetch(
-				await getApiUrl(window.location.hostname) + `/getSubtitles?ttid=${encodeURIComponent(ttid)}&language=${language}`
+				await API_URL + `/getSubtitles?ttid=${encodeURIComponent(item.ttid)}&language=${language}`
 			);
 			const data = await response.json();
 			if (!response.ok) throw new Error(data.error || "Could not search subtitles");
@@ -220,19 +208,19 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
             return;
         }
         let videoItem = null;
-        if (!isEpisode && !isFile ){
-            const items = await fetch(await getApiUrl(window.location.hostname) + `/getItems?folder=${encodeURIComponent(pathname)}`).then(res => res.json());
+        if (item.type === FileType.folder) {
+            const items = await fetch(await API_URL + `/getItems?folder=${encodeURIComponent(item.fullpath)}`).then(res => res.json());
             videoItem = (items.items ?? []).filter((item: any) => isVideoExtension(item.name))[0];
         }
-        if (!videoItem && !isEpisode && !isFile) {
+        if (!videoItem && item.type === FileType.folder) {
             toast.error("No video file found for the subtitle");
             return;
         }
 
-        const mediaName = isEpisode || isFile ? `${cleanExtension(pathname.split("/").pop() || "")}.${language}.srt` : `${cleanExtension(videoItem.name)}.${language}.srt`;
-        const filePath = isEpisode || isFile ? `${pathname.split("/").slice(0, -1).join("/")}/${mediaName}` : `${pathname}/${mediaName}`;
+        const mediaName = item.type === FileType.file ? `${cleanExtension(item.itemname)}.${language}.srt` : `${cleanExtension(videoItem.name)}.${language}.srt`;
+        const filePath = item.type === FileType.file ? `${item.fullpath.split("/").slice(0, -1).join("/")}/${mediaName}` : `${item.fullpath}/${mediaName}`;
         try {
-            const response = await fetch(await getApiUrl(window.location.hostname) + "/downloadSubtitle", {
+            const response = await fetch(await API_URL + "/downloadSubtitle", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -241,7 +229,7 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
             });
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || "Could not download subtitle");
-            setExistingSubs((prev) => [...prev, { name: data.name, size: data.size }]);
+            setExistingSubs((prev) => [...prev, { name: data.name, size: data.size, fullpath: data.fullpath }]);
             onChanged?.();
 			await fetchSubtitleInfo();
             toast.success("Subtitle downloaded successfully");
@@ -256,7 +244,7 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 				<div className="flex items-center justify-between border-b border-zinc-800 p-5">
 					<div>
 						<h2 className="text-lg font-semibold text-white">Manage subtitles</h2>
-						<p className="mt-1 break-all text-xs text-zinc-500">{isEpisode ? pathname.split("/").pop() : pathname}</p>
+						<p className="mt-1 break-all text-xs text-zinc-500">{item.itemname}</p>
 					</div>
 					<button type="button" onClick={onClose} className="text-xl text-zinc-400 hover:text-white cursor-pointer" aria-label="Close subtitles">✕</button>
 				</div>
@@ -302,10 +290,10 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 											<p className="text-xs text-zinc-500">{subtitle.size}</p>
 										</div>
 										<div className="flex gap-2">
-											<button type="button" onClick={() => { setSubtitleToEdit(subtitle.name); setEditModalOpen(true); }} className="shrink-0 rounded-md px-2 py-1 text-xs text-blue-400 hover:bg-blue-950/40 disabled:opacity-50 cursor-pointer">
+											<button type="button" onClick={() => { setSubtitleToEdit(subtitle); setEditModalOpen(true); }} className="shrink-0 rounded-md px-2 py-1 text-xs text-blue-400 hover:bg-blue-950/40 disabled:opacity-50 cursor-pointer">
 												Edit
 											</button>
-											<button type="button" onClick={() => { setSubtitleToDelete(subtitle.name); setDeleteModalOpen(true); }} disabled={deleting === subtitle.name} className="shrink-0 rounded-md px-2 py-1 text-xs text-red-400 hover:bg-red-950/40 disabled:opacity-50 cursor-pointer">
+											<button type="button" onClick={() => { setSubtitleToDelete(subtitle); setDeleteModalOpen(true); }} disabled={deleting === subtitle.name} className="shrink-0 rounded-md px-2 py-1 text-xs text-red-400 hover:bg-red-950/40 disabled:opacity-50 cursor-pointer">
 												{deleting === subtitle.name ? "Deleting..." : "Delete"}
 											</button>
 										</div>
@@ -341,7 +329,7 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
 										</svg>
 									</div>
 								</div>
-								<button type="button" onClick={() => void searchSubtitles()} disabled={searching || !ttid} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white enabled:hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer">
+								<button type="button" onClick={() => void searchSubtitles()} disabled={searching || !item.ttid} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white enabled:hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer">
 									{searching ? "Searching..." : "Search"}
 								</button>
 							</div>
@@ -386,7 +374,7 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
                         </div>
                         <div className="mb-4">
                         <span className="block text-sm font-bold text-zinc-400 tracking-wider mb-1">Are you sure you want to delete this subtitle?</span>
-                        <span className={`block text-center text-sm font-bold bg-black text-red-400 tracking-wider p-1 mb-1 w-full ${subtitleToDelete?.split(" ").some((word: string) => word.length >= 20) ? "break-all" : "break-words"}`}>{subtitleToDelete}</span>
+                        <span className={`block text-center text-sm font-bold bg-black text-red-400 tracking-wider p-1 mb-1 w-full ${subtitleToDelete?.name.split(" ").some((word: string) => word.length >= 20) ? "break-all" : "break-words"}`}>{subtitleToDelete?.name}</span>
                         </div>
                         <div className="flex justify-end gap-2 pt-2">
                         <button 
@@ -408,10 +396,9 @@ export default function SubsModal({ pathname, replacedPath, ttid, onClose, onCha
                     </div>
                     </div>
                 )}
-				{editModalOpen && (
+				{editModalOpen && subtitleToEdit && (
                     <EditSubtitlesModal
-						fullPath={isEpisode || isMovieItem ? `${pathname.split("/").slice(0, -1).join("/")}/${subtitleToEdit}` : `${pathname}/${subtitleToEdit}`}
-						cleanName={subtitleToEdit || ""}
+						item={subtitleToEdit}
 						onClose={() => {setEditModalOpen(false); setSubtitleToEdit(null);}}
 						onCancel={() => { setEditModalOpen(false); setSubtitleToEdit(null); }}
 					/>

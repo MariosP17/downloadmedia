@@ -6,7 +6,7 @@ import Loader from "../loader";
 import toast from "react-hot-toast";
 import FallbackImage from "./fallbackimg";
 import { MediaType } from "../../../Props";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 import { publishSavedMediaEvent } from "../Utils/savedMediaEvents";
 import Link from "next/dist/client/link";
 
@@ -171,7 +171,7 @@ export default function SavedBar({
 
     const fetchSavedMedia = async () => {
       try {
-        const response = await fetch(await getApiUrl(window.location.hostname) + "/getAllSavedMedia");
+        const response = await fetch(await API_URL + "/getAllSavedMedia");
         const data = await response.json();
         if (!data.success) {
           toast.error(data.message || "Failed to fetch saved media");
@@ -209,7 +209,7 @@ export default function SavedBar({
   const deleteSavedMedia = async (media: SavedMediaItem): Promise<boolean> => {
     try {
       setLoading(true);
-      const response = await fetch(await getApiUrl(window.location.hostname) + `/deleteSavedMedia`, {
+      const response = await fetch(await API_URL + `/deleteSavedMedia`, {
         method: "DELETE",
         body: new URLSearchParams({ ttid: media.ttid })
       });
@@ -235,7 +235,7 @@ export default function SavedBar({
   const deleteAllSavedMedia = async () => {
     try {
       setLoading(true);
-      const response = await fetch(await getApiUrl(window.location.hostname) + "/clearSavedMedia", {
+      const response = await fetch(await API_URL + "/clearSavedMedia", {
         method: "DELETE"
       });
       const data = await response.json();

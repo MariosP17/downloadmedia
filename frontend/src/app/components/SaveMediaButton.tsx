@@ -3,7 +3,7 @@ import toast from "react-hot-toast";
 import { useState, useEffect } from "react";
 import { MediaType } from "../../../Props";
 import Loader from "../loader";
-import { getApiUrl } from "../Actions/RestApiConfig";
+import { API_URL } from "../Actions/ApiUrl";
 import { publishSavedMediaEvent, SAVED_MEDIA_CHANNEL_NAME, SavedMediaEvent } from "../Utils/savedMediaEvents";
 
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
@@ -48,7 +48,7 @@ export default function SaveMediaButton({ ttid, name, year, type, poster_url, se
     const handleSave = async () => {
         setLoading(true);
         try {
-            const res = await fetch(`${await getApiUrl(window.location.hostname)}/addSavedMedia`, {
+            const res = await fetch(`${await API_URL}/addSavedMedia`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
@@ -70,7 +70,7 @@ export default function SaveMediaButton({ ttid, name, year, type, poster_url, se
     const handleDelete = async () => {
         setLoading(true);
         try {
-            const res = await fetch(`${await getApiUrl(window.location.hostname)}/deleteSavedMedia`, {
+            const res = await fetch(`${await API_URL}/deleteSavedMedia`, {
                 method: "DELETE",
                 body: new URLSearchParams({ ttid })
             });

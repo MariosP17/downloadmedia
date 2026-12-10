@@ -4,8 +4,7 @@ import React, { useRef, useState ,useEffect} from 'react';
 import Tree from 'rc-tree';
 import 'rc-tree/assets/index.css';
 import { toast } from 'react-hot-toast';
-import { getApiUrl } from '../Actions/RestApiConfig';
-
+import { API_URL } from '../Actions/ApiUrl';
 // Define the shape of your folder data
 interface TreeNode {
   key: string;
@@ -72,7 +71,7 @@ export default function FolderPicker({ style,initialFolder, onSelectFolder, fold
   // 2. The function to fetch subfolders from your remote API
   const fetchSubFolders = async (parentKey: string): Promise<TreeNode[]> => {
     try {
-      const response = await fetch(`${await getApiUrl(window.location.hostname)}/getSuperFolderInfo`,{
+      const response = await fetch(`${await API_URL}/getSuperFolderInfo`,{
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

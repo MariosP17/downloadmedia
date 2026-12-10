@@ -4,8 +4,8 @@ import { useState, useEffect } from "react";
 import ComponentLoader from "../componentLoader";
 import OptionType from "./OptionType";
 import { toast } from "react-hot-toast";
-import { getApiUrl,getRestApiConfig, saveRestApiConfig, getApiUrlForLocalSelection } from "../Actions/RestApiConfig";
-
+import { API_URL, refreshApiUrl } from "../Actions/ApiUrl";
+import { getRestApiConfig, saveRestApiConfig, getApiUrlForLocalSelection } from "../Actions/RestApiConfig";
 export type Configuration = {
   [key: string]: any;
 };
@@ -29,7 +29,7 @@ export default function RestApiConfiguration({ onApiReady }: RestApiConfiguratio
             return { "rest_api_selection": response.REST_API_SELECTION, "rest_api_url": response.REST_API_URL, "rest_api_url_port": response.REST_API_URL_PORT || 7000, "rest_api_http_protocol": response.REST_API_HTTP_PROTOCOL || "http", "rest_api_service_name": response.REST_API_SERVICE_NAME || null };
         }
         else{
-            return { "rest_api_selection": "local", "rest_api_url": `${await getApiUrl(window.location.hostname)}`, "rest_api_url_port": response.REST_API_URL_PORT || 7000, "rest_api_http_protocol": response.REST_API_HTTP_PROTOCOL || "http", "rest_api_service_name": response.REST_API_SERVICE_NAME || null };
+            return { "rest_api_selection": "local", "rest_api_url": `${await API_URL}`, "rest_api_url_port": response.REST_API_URL_PORT || 7000, "rest_api_http_protocol": response.REST_API_HTTP_PROTOCOL || "http", "rest_api_service_name": response.REST_API_SERVICE_NAME || null };
         }
     };
 
@@ -69,6 +69,7 @@ export default function RestApiConfiguration({ onApiReady }: RestApiConfiguratio
                 throw new Error(respone.error || "Failed to save REST API configuration");
             }
         }
+        await refreshApiUrl();
         onApiReady?.();
         toast.success("REST API configuration saved successfully");
         setLoadedRestApiConfig(restApiConfig);
@@ -89,7 +90,6 @@ export default function RestApiConfiguration({ onApiReady }: RestApiConfiguratio
                     setRestApiConfig({"rest_api_selection": newValue, "rest_api_url": respone.REST_API_URL, "rest_api_url_port": restApiConfig["rest_api_url_port"], "rest_api_http_protocol": restApiConfig["rest_api_http_protocol"], "rest_api_service_name": restApiConfig["rest_api_service_name"] });
                 }
                 else{
-                    console.log("Updating REST API configuration to local with protocol:", restApiConfig["rest_api_http_protocol"], "and port:", restApiConfig["rest_api_url_port"], "and final url:", `${await getApiUrlForLocalSelection(window.location.hostname, restApiConfig["rest_api_url_port"], restApiConfig["rest_api_http_protocol"])}`);
                     setRestApiConfig({"rest_api_selection": newValue, "rest_api_url": `${await getApiUrlForLocalSelection(window.location.hostname, restApiConfig["rest_api_url_port"], restApiConfig["rest_api_http_protocol"])}`, "rest_api_url_port": restApiConfig["rest_api_url_port"], "rest_api_http_protocol": restApiConfig["rest_api_http_protocol"], "rest_api_service_name": restApiConfig["rest_api_service_name"] });
                 }
             }
