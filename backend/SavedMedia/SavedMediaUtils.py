@@ -4,8 +4,9 @@ import backend.SavedMedia.SavedMediaDBHandler as smdb
 from backend.Abstract.AbstractDBHandler import close_connection, get_connection
 
 
-def get_all_saved_media_util(db_connection_string: str) -> List[SavedMedia]:
-    conn = get_connection(db_connection_string)
+
+def get_all_saved_media_util(db_config: object) -> List[SavedMedia]:
+    conn = get_connection(db_config)
     try:
         result = smdb.get_all_saved_media(conn)
         return result
@@ -15,8 +16,8 @@ def get_all_saved_media_util(db_connection_string: str) -> List[SavedMedia]:
     finally:
         close_connection(conn)
 
-def get_all_saved_media_ids_util(db_connection_string: str, media_type: str = None) -> List[str]:
-    conn = get_connection(db_connection_string)
+def get_all_saved_media_ids_util(db_config: object, media_type: str = None) -> List[str]:
+    conn = get_connection(db_config)
     try:
         result = smdb.get_all_saved_media_ids(conn, media_type=media_type)
         return result
@@ -26,8 +27,8 @@ def get_all_saved_media_ids_util(db_connection_string: str, media_type: str = No
     finally:
         close_connection(conn)
 
-def get_saved_media_util(db_connection_string: str,ttid: str) -> SavedMedia:
-    conn = get_connection(db_connection_string)
+def get_saved_media_util(db_config: object, ttid: str) -> SavedMedia:
+    conn = get_connection(db_config)
     try:
         result = smdb.get_saved_media(conn, ttid)
         return result
@@ -37,8 +38,8 @@ def get_saved_media_util(db_connection_string: str,ttid: str) -> SavedMedia:
     finally:
         close_connection(conn)
 
-def add_saved_media_util(db_connection_string: str, SavedMediaJSON: dict) -> bool:
-    conn = get_connection(db_connection_string)
+def add_saved_media_util(db_config: object, SavedMediaJSON: dict) -> bool:
+    conn = get_connection(db_config)
     saved_media = SavedMedia(SavedMediaJSON["ttid"], SavedMediaJSON["type"], SavedMediaJSON["name"], SavedMediaJSON["poster_url"], SavedMediaJSON["year"], SavedMediaJSON.get("series_name"), SavedMediaJSON.get("episode_info"))
     if not saved_media.ttid:
         raise ValueError("ttid is required for adding saved media")
@@ -51,8 +52,8 @@ def add_saved_media_util(db_connection_string: str, SavedMediaJSON: dict) -> boo
     finally:
         close_connection(conn)
 
-def update_saved_media_util(db_connection_string: str, SavedMediaJSON: dict) -> bool:
-    conn = get_connection(db_connection_string)
+def update_saved_media_util(db_config: object, SavedMediaJSON: dict) -> bool:
+    conn = get_connection(db_config)
     saved_media = SavedMedia(SavedMediaJSON["ttid"], SavedMediaJSON["type"], SavedMediaJSON["name"], SavedMediaJSON["poster_url"], SavedMediaJSON["year"], SavedMediaJSON.get("series_name"), SavedMediaJSON.get("episode_info"))
     if not saved_media.ttid:
         raise ValueError("ttid is required for updating saved media")
@@ -65,8 +66,8 @@ def update_saved_media_util(db_connection_string: str, SavedMediaJSON: dict) -> 
     finally:
         close_connection(conn)
 
-def is_saved_media_util(db_connection_string: str, ttid: str) -> bool:
-    conn = get_connection(db_connection_string)
+def is_saved_media_util(db_config: object, ttid: str) -> bool:
+    conn = get_connection(db_config)
     try:
         result = smdb.is_saved_media(conn, ttid)
         return result
@@ -76,8 +77,8 @@ def is_saved_media_util(db_connection_string: str, ttid: str) -> bool:
     finally:
         close_connection(conn)
 
-def delete_saved_media_util(db_connection_string: str, ttid: str) -> bool:
-    conn = get_connection(db_connection_string)
+def delete_saved_media_util(db_config: object, ttid: str) -> bool:
+    conn = get_connection(db_config)
     try:
         result = smdb.delete_saved_media(conn, ttid)
         return result
@@ -87,8 +88,8 @@ def delete_saved_media_util(db_connection_string: str, ttid: str) -> bool:
     finally:
         close_connection(conn)
 
-def delete_all_saved_media_util(db_connection_string: str) -> bool:
-    conn = get_connection(db_connection_string)
+def delete_all_saved_media_util(db_config: object) -> bool:
+    conn = get_connection(db_config)
     try:
         result = smdb.delete_all_saved_media(conn)
         return result

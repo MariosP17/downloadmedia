@@ -4,8 +4,8 @@ from backend.FileBasicData.FileBasicData import FileBasicData
 import backend.FileBasicData.FBDDBHandler as fbdb
 from backend.Abstract.AbstractDBHandler import close_connection, get_connection
 
-def addBasicMediaData(db_connection_string: str, file_basic_data: FileBasicData):
-    conn = get_connection(db_connection_string)
+def addBasicMediaData(db_config: object, file_basic_data: FileBasicData):
+    conn = get_connection(db_config)
     try:
         fbdb.add_file_basic_data(conn, file_basic_data)
     except Exception as e:
@@ -14,9 +14,9 @@ def addBasicMediaData(db_connection_string: str, file_basic_data: FileBasicData)
     finally:
         close_connection(conn)
 
-def getBasicMediaData(db_connection_string: str, path: str) -> FileBasicData | None:
+def getBasicMediaData(db_config: object, path: str) -> FileBasicData | None:
 
-    conn = get_connection(db_connection_string)
+    conn = get_connection(db_config)
     try:
         return fbdb.get_file_basic_data(conn, path)
     except Exception as e:
@@ -25,9 +25,9 @@ def getBasicMediaData(db_connection_string: str, path: str) -> FileBasicData | N
     finally:
         close_connection(conn)
 
-def getBasicMediaDataDirectParent(db_connection_string: str, path: str) -> FileBasicData | None:
+def getBasicMediaDataDirectParent(db_config: object, path: str) -> FileBasicData | None:
 
-    conn = get_connection(db_connection_string)
+    conn = get_connection(db_config)
     try:
         return fbdb.get_file_basic_data_direct_parent(conn, path)
     except Exception as e:
@@ -36,9 +36,9 @@ def getBasicMediaDataDirectParent(db_connection_string: str, path: str) -> FileB
     finally:
         close_connection(conn)
 
-def getBasicMediaDataIndirectParent(db_connection_string: str, path: str) -> FileBasicData | None:
+def getBasicMediaDataIndirectParent(db_config: object, path: str) -> FileBasicData | None:
 
-    conn = get_connection(db_connection_string)
+    conn = get_connection(db_config)
     try:
         return fbdb.get_file_basic_data_indirect_parent(conn, path)
     except Exception as e:
@@ -47,9 +47,9 @@ def getBasicMediaDataIndirectParent(db_connection_string: str, path: str) -> Fil
     finally:
         close_connection(conn)
 
-def deleteBasicMediaData(db_connection_string: str, path: str):
+def deleteBasicMediaData(db_config: object, path: str):
 
-    conn = get_connection(db_connection_string)
+    conn = get_connection(db_config)
     try:
         fbdb.delete_file_basic_data(conn, path)
         print(f"Deleted basic media data for path: {path}")
@@ -59,8 +59,8 @@ def deleteBasicMediaData(db_connection_string: str, path: str):
     finally:
         close_connection(conn)
 
-def exists(db_connection_string: str, path: str) -> bool:
-    conn = get_connection(db_connection_string)
+def exists(db_config: object, path: str) -> bool:
+    conn = get_connection(db_config)
     try:
         file_basic_data = fbdb.get_file_basic_data(conn, path)
         print(f"Exists check for path '{path}': {'Found' if file_basic_data else 'Not Found'}")
@@ -71,8 +71,8 @@ def exists(db_connection_string: str, path: str) -> bool:
     finally:
         close_connection(conn)
 
-def findChildren(db_connection_string: str, path: str) -> List[str]:
-    conn = get_connection(db_connection_string)
+def findChildren(db_config: object, path: str) -> List[str]:
+    conn = get_connection(db_config)
     try:
         children = fbdb.find_children(conn, path)
         print(f"All children for path '{path}': {', '.join(children) if children else 'No children found'}")
@@ -83,8 +83,8 @@ def findChildren(db_connection_string: str, path: str) -> List[str]:
     finally:
         close_connection(conn)
 
-def renameBasicMediaData(db_connection_string: str, old_path: str, new_path: str):
-    conn = get_connection(db_connection_string)
+def renameBasicMediaData(db_config: object, old_path: str, new_path: str):
+    conn = get_connection(db_config)
     try:
         fbdb.rename_file_basic_data(conn, old_path, new_path)
         print(f"Renamed basic media data from '{old_path}' to '{new_path}'")

@@ -24,7 +24,9 @@ export default function Breadcrumb({ breadCrumbs, dict, config, onChangeFolder }
             e.preventDefault();
             if (dict.has(path)) {
                 const item = dict.get(path)!;
-                const url = baseUrl.trim() !== "" ? baseUrl.trim() + "/" + getLinkFromItem(item) :  getLinkFromItem(item);
+                const link = getLinkFromItem(item);
+                if (!link) return;
+                const url = baseUrl.trim() !== "" ? baseUrl.trim() + "/" + link :  link;
                 return window.open(url, "_blank");
             }
            

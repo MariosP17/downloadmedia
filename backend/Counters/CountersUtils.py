@@ -11,8 +11,8 @@ def _parse_datetime_as_utc(value: datetime | str) -> datetime:
         value = value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc)
 
-def get_counter_value(db_connection_string: str, counter_key: str) -> int:
-    conn = get_connection(db_connection_string)
+def get_counter_value(db_config: object, counter_key: str) -> int:
+    conn = get_connection(db_config)
     try:
         counter = cdb.get_counter_value(conn, counter_key)
         return counter
@@ -22,8 +22,8 @@ def get_counter_value(db_connection_string: str, counter_key: str) -> int:
     finally:
         close_connection(conn)
 
-def increment_counter_value(db_connection_string: str, counter_key: str) -> int:
-    conn = get_connection(db_connection_string)
+def increment_counter_value(db_config: object, counter_key: str) -> int:
+    conn = get_connection(db_config)
     try:
         new_value = cdb.increment_counter(conn, counter_key)
         return new_value
@@ -33,8 +33,8 @@ def increment_counter_value(db_connection_string: str, counter_key: str) -> int:
     finally:
         close_connection(conn)
 
-def check_and_increment_or_reset_counter(db_connection_string: str, counter_key: str) -> int:
-    conn = get_connection(db_connection_string)
+def check_and_increment_or_reset_counter(db_config: object, counter_key: str) -> int:
+    conn = get_connection(db_config)
     now = datetime.now(timezone.utc)
     try:
         last_updated = cdb.get_last_updated_counter(conn, counter_key, close_conn=False)
@@ -51,8 +51,8 @@ def check_and_increment_or_reset_counter(db_connection_string: str, counter_key:
     finally:
         close_connection(conn)
 
-def get_last_updated_counter(db_connection_string: str, counter_key: str) -> datetime:
-    conn = get_connection(db_connection_string)
+def get_last_updated_counter(db_config: object, counter_key: str) -> datetime:
+    conn = get_connection(db_config)
     try:
         last_updated = cdb.get_last_updated_counter(conn, counter_key)
         return last_updated

@@ -3,8 +3,8 @@ from backend.Languages.Language import Language
 import backend.Languages.LanguagesDBHandler as ldb
 from backend.Abstract.AbstractDBHandler import close_connection, get_connection
 
-def get_all_languages_util(db_connection_string: str) -> List[Language]:
-    conn = get_connection(db_connection_string)
+def get_all_languages_util(db_config: object) -> List[Language]:
+    conn = get_connection(db_config)
     try:
         result = ldb.get_all_languages(conn)
         return result
@@ -14,8 +14,8 @@ def get_all_languages_util(db_connection_string: str) -> List[Language]:
     finally:
         close_connection(conn)
 
-def get_language_util(db_connection_string: str, language_id: int) -> Language:
-    conn = get_connection(db_connection_string)
+def get_language_util(db_config: object, language_id: int) -> Language:
+    conn = get_connection(db_config)
     try:
         result = ldb.get_language(conn, language_id)
         return result
@@ -25,8 +25,8 @@ def get_language_util(db_connection_string: str, language_id: int) -> Language:
     finally:
         close_connection(conn)
 
-def add_language_util(db_connection_string: str, language_json: dict) -> bool:
-    conn = get_connection(db_connection_string)
+def add_language_util(db_config: object, language_json: dict) -> bool:
+    conn = get_connection(db_config)
     language = Language(language_json.get("id"), language_json.get("name"), language_json.get("code"))
     if not language.name or not language.code:
         raise ValueError("Both name and code are required for adding a language")
@@ -39,8 +39,8 @@ def add_language_util(db_connection_string: str, language_json: dict) -> bool:
     finally:
         close_connection(conn)
 
-def update_language_util(db_connection_string: str, language_json: dict) -> bool:
-    conn = get_connection(db_connection_string)
+def update_language_util(db_config: object, language_json: dict) -> bool:
+    conn = get_connection(db_config)
     language = Language(language_json.get("id"), language_json.get("name"), language_json.get("code"))
     if not language.id:
         raise ValueError("ID is required for updating a language")
@@ -53,8 +53,8 @@ def update_language_util(db_connection_string: str, language_json: dict) -> bool
     finally:
         close_connection(conn)
 
-def delete_language_util(db_connection_string: str, language_id: int) -> bool:
-    conn = get_connection(db_connection_string)
+def delete_language_util(db_config: object, language_id: int) -> bool:
+    conn = get_connection(db_config)
     try:
         result = ldb.delete_language(conn, language_id)
         return result
@@ -64,8 +64,8 @@ def delete_language_util(db_connection_string: str, language_id: int) -> bool:
     finally:
         close_connection(conn)
 
-def delete_all_languages_util(db_connection_string: str) -> bool:
-    conn = get_connection(db_connection_string)
+def delete_all_languages_util(db_config: object) -> bool:
+    conn = get_connection(db_config)
     try:
         result = ldb.delete_all_languages(conn)
         return result

@@ -9,6 +9,7 @@ import { initiator } from "../../../Props";
 import { Tooltip } from 'react-tooltip'
 import  Loader  from "../loader";
 import LogComponent from "./LogComponent";
+import DatabaseComponent from "./DatabaseComponent";
 import { API_URL } from "../Actions/ApiUrl";
 import { restartApi } from "../Actions/RestApiConfig";
 import MediaServersConfig from "./MediaServersConfig";
@@ -263,6 +264,10 @@ export default function SettingsPage() {
             <h2 className="text-xl font-bold text-zinc-100">Configuration</h2>
             <Configuration />
           </section>}
+          {apiReady && <section className="mb-8">
+            <h2 className="text-xl font-bold text-zinc-100">Database Configuration</h2>
+              <DatabaseComponent />
+            </section>}
           {apiReady && <section className="mb-8">
             <h2 className="text-xl font-bold text-zinc-100">Options</h2>
             <Options />

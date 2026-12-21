@@ -486,7 +486,7 @@ export default function SeasonsAccordion({ seasons, type, ttid,series_name, opti
                         className="rounded-lg overflow-hidden transition-transform transform hover:scale-105 duration-200 cursor-pointer"
                       > 
                         <div className="relative">
-                          <FallbackImage src={ep.thumbnail || ep.poster || ep.cover || "/no-poster-16-9.jpg"} fallback="/no-poster-16-9.jpg" alt={ename} />
+                          <FallbackImage src={ep.thumbnail || ep.poster || ep.cover || `${basepath}/no-poster-16-9.jpg`} fallback={`${basepath}/no-poster-16-9.jpg`} alt={ename} />
                           <img src={ `${basepath}/check.svg` } className={`absolute bg-white rounded-full top-1 right-1 w-5 h-5 ${ep.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity duration-200`} />
                         </div>
                       </div>

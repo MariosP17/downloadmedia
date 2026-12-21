@@ -8,6 +8,7 @@ import * as MediaServersConfig from "../Actions/MediaServersConfig";
 import { API_URL } from "../Actions/ApiUrl";
 import UsersComponent from "../components/UsersComponent";
 import { User, UsersOrigin } from "../../../Props";
+import test from "node:test";
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
 export type Configuration = {
@@ -83,7 +84,7 @@ export default function RestApiConfiguration() {
             }, 2000);
             try {
                 // const healthResponse = await fetch(`${plexUrl}/identity`, {
-                    const healthResponse = await fetch(`${await API_URL}/checkPlex?url=${encodeURIComponent(plexUrl)}`, {
+                const healthResponse = await fetch(`${await API_URL}/checkPlex?url=${encodeURIComponent(plexUrl)}`, {
                     signal: healthController.signal,
                 });
                 if (!healthResponse.ok) {
@@ -137,6 +138,44 @@ export default function RestApiConfiguration() {
         setPlexLoading(false);
     }
     };
+
+    const testPlexConfig = async () => {
+        const id = toast.loading("Testing Plex configuration...");
+        try{
+            setPlexLoading(true);
+            const { plex_installed: plexinstalled, plex_selection: plexoption, plex_url: plexurl, plex_url_port: plexurlport, plex_http_protocol: plexhttpprotocol } = plexConfig;
+            const plexUrl = plexoption === "remote" && plexurl && plexurl.trim() !== ""
+                ? plexurl.trim().replace(/\/+$/, "")
+                : `${plexhttpprotocol}://${window.location.hostname}:${plexurlport || 7000}`;
+            const healthController = new AbortController();
+            const healthTimeout = setTimeout(() => {
+                healthController.abort();
+            }, 2000);
+            try {
+                const healthResponse = await fetch(`${await API_URL}/checkPlex?url=${encodeURIComponent(plexUrl)}`, {
+                    signal: healthController.signal,
+                });
+                if (!healthResponse.ok) {
+                    throw new Error(`Plex check failed with status ${healthResponse.status}`);
+                }
+            }
+            catch (error) {
+                console.error("Error testing Plex configuration:", error);
+                toast.error("Could not connect to Plex. Please check your Plex configuration." , { id });
+                return;
+            }
+            finally {
+                clearTimeout(healthTimeout);
+            }
+            toast.success("Plex configuration test successful", { id });
+        }
+        catch(error){
+            console.error("Error testing Plex configuration:", error);
+        }
+        finally{
+            setPlexLoading(false);
+        }
+    }
 
     const checkPlexApiKey = async (apiKey: string): Promise<boolean> => {
      try {
@@ -223,6 +262,44 @@ export default function RestApiConfiguration() {
         setJellyfinLoading(false);
     }
     };
+
+    const testJellyfinConfig = async () => {
+        const id = toast.loading("Testing Jellyfin configuration...");
+        try{
+            setJellyfinLoading(true);
+            const { jellyfin_installed: jellyfininstalled, jellyfin_selection: jellyfinoption, jellyfin_url: jellyfinurl, jellyfin_url_port: jellyfinurlport, jellyfin_http_protocol: jellyfinhttpprotocol } = jellyfinConfig;
+            const jellyfinUrl = jellyfinoption === "remote" && jellyfinurl && jellyfinurl.trim() !== ""
+                ? jellyfinurl.trim().replace(/\/+$/, "")
+                : `${jellyfinhttpprotocol}://${window.location.hostname}:${jellyfinurlport || 7000}`;
+            const healthController = new AbortController();
+            const healthTimeout = setTimeout(() => {
+                healthController.abort();
+            }, 2000);
+            try {
+                const healthResponse = await fetch(`${await API_URL}/checkJellyfin?url=${encodeURIComponent(jellyfinUrl)}`, {
+                    signal: healthController.signal,
+                });
+                if (!healthResponse.ok) {
+                    throw new Error(`Jellyfin check failed with status ${healthResponse.status}`);
+                }
+            }
+            catch (error) {
+                console.error("Error testing Jellyfin configuration:", error);
+                toast.error("Could not connect to Jellyfin. Please check your Jellyfin configuration." , { id });
+                return;
+            }
+            finally {
+                clearTimeout(healthTimeout);
+            }
+            toast.success("Jellyfin configuration test successful", { id });
+        }
+        catch(error){
+            console.error("Error testing Jellyfin configuration:", error);
+        }
+        finally{
+            setJellyfinLoading(false);
+        }
+    }
 
     const checkJellyfinApiKey = async (apiKey: string): Promise<boolean> => {
         try {
@@ -510,7 +587,10 @@ export default function RestApiConfiguration() {
             </div>
             )}
             <div className="flex justify-end">
-                <button onClick={saveJellyfin} disabled={disabledJellyfinSave} className="bg-blue-700 cursor-pointer enabled:hover:bg-blue-900 text-white font-bold py-2 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed">Save</button>
+                <div className="flex gap-2">
+                    <button onClick={testJellyfinConfig} disabled={jellyfinloading || !jellyfinConfig?.jellyfin_installed || ( jellyfinConfig?.jellyfin_selection === "local" && (!jellyfinConfig?.jellyfin_url || !jellyfinConfig?.jellyfin_url_port) ) || ( jellyfinConfig?.jellyfin_selection === "remote" && !jellyfinConfig?.jellyfin_rest_api_url )} className="bg-green-700 cursor-pointer enabled:hover:bg-green-900 text-white font-bold py-2 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed">Test</button>
+                    <button onClick={saveJellyfin} disabled={disabledJellyfinSave} className="bg-blue-700 cursor-pointer enabled:hover:bg-blue-900 text-white font-bold py-2 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed">Save</button>
+                </div>
             </div>
             {jellyfinloading && (
                 <ComponentLoader  name="Jellyfin Configuration"/>
@@ -554,7 +634,10 @@ export default function RestApiConfiguration() {
             </div>
             )}
             <div className="flex justify-end">
-                <button onClick={savePlex} disabled={disabledPlexSave} className="bg-blue-700 cursor-pointer enabled:hover:bg-blue-900 text-white font-bold py-2 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed">Save</button>
+                <div className="flex gap-2">
+                    <button onClick={testPlexConfig} disabled={plexloading || !plexConfig?.plex_installed || ( plexConfig?.plex_selection === "local" && (!plexConfig?.plex_url || !plexConfig?.plex_url_port) ) || ( plexConfig?.plex_selection === "remote" && !plexConfig?.plex_rest_api_url )} className="bg-green-700 cursor-pointer enabled:hover:bg-green-900 text-white font-bold py-2 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed">Test</button>
+                    <button onClick={savePlex} disabled={disabledPlexSave} className="bg-blue-700 cursor-pointer enabled:hover:bg-blue-900 text-white font-bold py-2 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed">Save</button>
+                </div>
             </div>
             {plexloading && (
                 <ComponentLoader name="Plex Configuration"/>

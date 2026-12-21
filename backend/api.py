@@ -5,7 +5,6 @@ import os
 import mimetypes
 import subprocess
 from time import time
-from click import File
 import pycountry
 import requests
 from threading import Lock
@@ -23,6 +22,7 @@ from urllib.parse import unquote
 from dotenv import load_dotenv, set_key
 import chardet
 import hashlib
+from backend.Abstract.TestConnection import test_connection_util
 from backend.Redis.RedisActions import RedisJSONList, RedisJSONMap
 from download_parallel import enqueue_download as enqueue_parallel_download
 from download_serial import SerialDownloadDispatcher
@@ -34,7 +34,7 @@ from backend.FileBasicData.FileBasicData import FileBasicData
 import backend.Abstract.Responses as resp
 from Jellyfin.JellyfinActions import *
 from Plex.PlexActions import *
-from backend.Utils.Enums import FileType
+from backend.Utils.Enums import FileType, MediaType
 
 load_dotenv()
 
@@ -283,6 +283,41 @@ def download_subtitle():
         print("Failed to stream the raw subtitle file from the generated link.")
         return {"error": "Failed to stream the raw subtitle file from the generated link."}, 500
 
+@app.route('/uploadSubtitles', methods=['POST'])
+def upload_subtitles():
+    form_data = request.form
+    files = request.files.getlist("files")
+    languages = form_data.getlist("languages")
+    folder = form_data.get("folder")
+    videoFileName = form_data.get("videoFileName")
+    print(f"Received upload request for folder: {folder}, videoFileName: {videoFileName}, languages: {languages}, files: {[file.filename for file in files]}")
+    if not folder or not videoFileName or not languages or not files:
+        return jsonify({"error": "Missing required parameters"}), 400
+    if (len(languages) != len(files)):
+        return jsonify({"error": "Mismatch between number of languages and subtitle files"}), 400
+    try:
+        uploaded_subs = []
+        for file, lang in zip(files, languages):
+            uploadname = f"{os.path.splitext(videoFileName)[0]}.{lang}{os.path.splitext(file.filename)[1]}"
+            retries = 1
+            while os.path.exists(os.path.join(folder, uploadname)):
+                uploadname = f"{os.path.splitext(videoFileName)[0]}.{lang} ({retries}){os.path.splitext(file.filename)[1]}"
+                retries += 1
+            if file :
+                if not is_path_within_configured_roots(folder):
+                    return jsonify({"error": "Access to the specified folder path is not allowed."}), 403
+                save_path = os.path.join(folder, uploadname)
+                file.save(save_path)
+                print(f"Uploaded subtitle saved to: {save_path}")
+                uploaded_subs.append({"name": uploadname, "size": format_size(os.path.getsize(save_path)), "fullpath": save_path})
+        refresh_all_libraries()  # Refresh libraries after subtitle upload
+
+    except Exception as e:
+        print(f"Error occurred while uploading subtitles: {e}")
+        return {"error": str(e)}, 500
+
+    return {"success": True, "data": uploaded_subs}, 200
+
 def getSubtitleId(ttid, language="en"):
     """Fetches the subtitle ID for a given ttid and language."""
     load_dotenv(override=True)
@@ -343,7 +378,7 @@ def download_and_save_subtitle(file_id, filename="subtitle.srt", is_retry=False)
     response = requests.post(url, json=payload, headers=headers)
     
     is_invalid_token = False
-    if response.status_code == 500:
+    if response.status_code == 401:
         try:
             error_data = response.json()
             # Check if the text "invalid" is in the message or string payload
@@ -355,7 +390,7 @@ def download_and_save_subtitle(file_id, filename="subtitle.srt", is_retry=False)
                 is_invalid_token = True
 
     if is_invalid_token and not is_retry:
-        print(" Server reported '500: invalid' token. Token expired! Refreshing...")
+        print(" Server reported '401: invalid' token. Token expired! Refreshing...")
         try:
             refresh_login_token()
             # Retry the calculation sequence, flagging is_retry to prevent loops
@@ -688,15 +723,15 @@ def addBasicMediaDataOnSuccessfulDownload(ttid, filename, poster=None, episodeTt
             print(f"TTID is missing for {filename}. Cannot add media data.")
             return
 
-        db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
-        if not db_connection_string:
-            print("DB connection string is not configured. Cannot add basic media data.")
+        db_config = getDatabaseConfig()
+        if not db_config:
+            print("DB connection is not configured. Cannot add basic media data.")
             return
 
         poster, episodeTtid, episodeSeason, episodeNumber, seriesTitle, seriesPoster, title = fetch_basic_media_data(ttid, poster, episodeTtid)
 
         fbdut.addBasicMediaData(
-            db_connection_string,
+            db_config,
             FileBasicData(
                 ttid=ttid,
                 path=filename,
@@ -742,6 +777,133 @@ def fetch_basic_media_data(ttid, poster, episodeTtid):
                 omdb_data = get_omdb_data_internal(ttid, None, None)
                 poster = omdb_data.get("Poster")
     return poster,episodeTtid,episodeSeason,episodeNumber,seriesTitle,seriesPoster,title
+
+def generateMetadata(item):
+    """
+    Generates metadata for a given media item.
+    """
+    fullpath = item.get("fullpath")
+    itemname = item.get("itemname")
+    mediatype = get_mediatype(fullpath)
+    metadata = {}
+    try:
+        if mediatype == "movie":
+            metadata = generate_movie_metadata(fullpath, itemname)
+        elif mediatype == "series":
+            metadata = generate_episode_metadata(fullpath, itemname)
+        else:
+            print(f"Unsupported media type for {fullpath}. Skipping metadata generation.")
+            return None
+        return FileBasicData(**metadata)
+    except Exception as e:
+        print(f"Error generating metadata for {fullpath}: {e}")
+        return None
+
+def generate_movie_metadata(fullpath, itemname):
+    data = extract_data_from_omdb(fullpath.split("/")[-2], MediaType.movie)
+    ttid = data.get("imdbID")
+    if not ttid:
+        print(f"TTID not found for {itemname}. Cannot generate movie metadata.")
+        return None
+    cinemeta_data = get_cinemeta_data(ttid)
+    metadata = {
+        "title": cinemeta_data.get("name"),
+        "poster": cinemeta_data.get("poster"),
+        "ttid": ttid,
+        "path": fullpath,
+        "seriesTitle": None,
+        "episodeSeason": None,
+        "episodeNumber": None,
+        "episodeTtid": None,
+        "seriesPoster": None
+    }
+    print(f"Generated movie metadata for {itemname}: {metadata}")
+    return metadata
+
+def generate_episode_metadata(fullpath, itemname):
+    if fullpath.replace(getConfigurationInternal().get("TVShowsFolder", "TV-Shows"), "").count("/") < 4:
+        print(f"Path {fullpath} does not contain enough segments to extract series and episode information.")
+        return None
+    data = extract_data_from_omdb(fullpath.split("/")[-2], MediaType.episode, seriesName=fullpath.split("/")[-4])
+    ttid = data.get("imdbID")
+    seriesID = data.get("seriesID")
+    if not ttid or not seriesID:
+        print(f"TTID or seriesID not found for {itemname}. Cannot generate movie metadata.")
+        return None
+    season = int(data.get("Season", 0))
+    episode = int(data.get("Episode", 0))
+    cinemeta_data = get_cinemeta_data(f"{seriesID}:{season}:{episode}")
+    episode_data = next((video for video in cinemeta_data.get("videos", []) if video.get("season") == season and video.get("episode") == episode), None)
+    if not episode_data:
+        print(f"Episode data not found for seriesID: {seriesID}, season: {season}, episode: {episode}. Cannot generate episode metadata.")
+        return None
+    metadata = {
+        "title": episode_data.get("name"),
+        "poster": episode_data.get("thumbnail") or cinemeta_data.get("poster"),
+        "ttid": ":".join([data.get("seriesID", "tt"), str(season), str(episode)]),
+        "path": fullpath,
+        "seriesTitle": cinemeta_data.get("name"),
+        "episodeSeason": season,
+        "episodeNumber": episode,
+        "episodeTtid": ttid,
+        "seriesPoster": cinemeta_data.get("poster")
+    }
+    return metadata
+        
+def extractNameAndYearFromName(name):
+    """
+    Extracts the name and year from a given string.
+    Example: "Inception (2010)" -> ("Inception", "2010")
+    """
+    match = re.match(r"^(.*?)(?:\s*\((\d{4})\))?$", name)
+    if match:
+        extracted_name = match.group(1).strip()
+        extracted_year = match.group(2) if match.group(2) else None
+        return extracted_name, extracted_year
+    return name, None
+
+def extract_season_episode_from_name(name):
+    """
+    Extracts season and episode numbers from a given string.
+    Example: "Show Name S01E02" -> (1, 2)
+    """
+    match = re.search(r"S(\d{1,2})E(\d{1,2})", name, re.IGNORECASE)
+    if match:
+        season = int(match.group(1))
+        episode = int(match.group(2))
+        return season, episode
+    return None, None
+
+def extract_data_from_omdb(name, mediaType, seriesName = None):
+    if mediaType == MediaType.episode:
+        extname, year = extractNameAndYearFromName(seriesName)
+        season, episode = extract_season_episode_from_name(name.split(" ")[0])
+        if not extname and not year:
+            print(f"Could not extract name and year from {name}. Cannot query OMDB.")
+            return None
+        if not season or not episode:
+            print(f"Could not extract season and episode from {name}. Cannot query OMDB.")
+            return None
+        try:
+            response = requests.get(f"http://www.omdbapi.com/?t={extname}&y={year}&Season={season}&Episode={episode}&apikey={OMDB_API_KEY}")
+            response.raise_for_status()
+            incrementOMDBCounter()  # Increment the OMDB API call counter
+            return response.json()
+        except requests.RequestException as e:
+            return None
+    else:
+        extname, year = extractNameAndYearFromName(name)
+        if not extname and not year:
+            print(f"Could not extract name and year from {name}. Cannot query OMDB.")
+            return None
+        try:
+            response = requests.get(f"http://www.omdbapi.com/?t={extname}&y={year}&apikey={OMDB_API_KEY}")
+            response.raise_for_status()
+            incrementOMDBCounter()  # Increment the OMDB API call counter
+            return response.json()
+        except requests.RequestException as e:
+            print(f"Error querying OMDB for {name}: {e}")
+            return {}
 
 def get_cinemeta_data(ttid):
     try:
@@ -1538,9 +1700,9 @@ def get_items_with_data():
     GET Endpoint: Retrieve items from a specific folder, sorting matching files by Season/Episode.
     """
     try:
-        db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
-        if not db_connection_string:
-            return jsonify({"error": "DB connection string is not configured."}), 500
+        db_config = getDatabaseConfig()
+        if not db_config:
+            return jsonify({"error": "DB connection is not configured."}), 500
 
         folder_path = request.args.get('folder', "")
         if not os.path.exists(folder_path):
@@ -1579,46 +1741,46 @@ def get_items_with_data():
                 }
 
                 if isSeriesFolder(path):
-                    basic_data = fbdut.getBasicMediaDataIndirectParent(db_connection_string, path)
+                    basic_data = fbdut.getBasicMediaDataIndirectParent(db_config, path)
                     if basic_data:
                         folderentry.update({
                             "ttid": basic_data.ttid.split(":")[0],
                             "title": basic_data.seriesTitle,
                             "poster": basic_data.seriesPoster,
-                            "mediaType": 2
+                            "mediaType": MediaType.series.value
                         })
 
                 if isSeasonsFolder(path):
-                    basic_data = fbdut.getBasicMediaDataIndirectParent(db_connection_string, path)
+                    basic_data = fbdut.getBasicMediaDataIndirectParent(db_config, path)
                     if basic_data:
                         folderentry.update({
                             "ttid": ":".join(basic_data.ttid.split(":")[0:2]),
                             "title": os.path.basename(path),
                             "poster": getSeasonPosterFromTVMaze(basic_data.ttid),
-                            "mediaType": 3
+                            "mediaType": MediaType.season.value
                         })
                         folderentry["episodeInfo"] = {
                             "seriesTitle": basic_data.seriesTitle,
                         }
 
                 if isMoviesFolder(path):
-                    basic_data = fbdut.getBasicMediaDataDirectParent(db_connection_string, path)
+                    basic_data = fbdut.getBasicMediaDataDirectParent(db_config, path)
                     if basic_data:
                         folderentry.update({
                             "ttid": basic_data.ttid,
                             "title": basic_data.title,
                             "poster": basic_data.poster,
-                            "mediaType": 1
+                            "mediaType": MediaType.movie.value
                         })
                 
                 if isEpisodeFolder(path):
-                    basic_data = fbdut.getBasicMediaDataDirectParent(db_connection_string, path)
+                    basic_data = fbdut.getBasicMediaDataDirectParent(db_config, path)
                     if basic_data:
                         folderentry.update({
                             "ttid": basic_data.episodeTtid,
                             "title": basic_data.title,
                             "poster": basic_data.poster,
-                            "mediaType": 4
+                            "mediaType": MediaType.episode.value
                         })
 
                         series_ttid = (
@@ -1644,7 +1806,7 @@ def get_items_with_data():
                 "type": FileType.file.value
                 }
 
-                basic_data = fbdut.getBasicMediaData(db_connection_string, path)
+                basic_data = fbdut.getBasicMediaData(db_config, path)
                 if basic_data:
                     entry.update({
                         "ttid": basic_data.episodeTtid or basic_data.ttid,
@@ -1658,7 +1820,7 @@ def get_items_with_data():
                         else None
                     )
 
-                    entry["mediaType"] = 4 if basic_data.seriesTitle else 1
+                    entry["mediaType"] = MediaType.episode.value if basic_data.seriesTitle else MediaType.movie.value
 
                     if series_ttid or basic_data.episodeSeason is not None or basic_data.episodeNumber is not None or basic_data.seriesTitle is not None:
                         entry["episodeInfo"] = {
@@ -1687,9 +1849,9 @@ def get_item_with_data():
     GET Endpoint: Retrieve items from a specific folder, sorting matching files by Season/Episode.
     """
     try:
-        db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
-        if not db_connection_string:
-            return jsonify({"error": "DB connection string is not configured."}), 500
+        db_config = getDatabaseConfig()
+        if not db_config:
+            return jsonify({"error": "DB connection is not configured."}), 500
 
         item_path = request.args.get('path', "")
         if not os.path.exists(item_path):
@@ -1724,46 +1886,46 @@ def get_item_with_data():
             }
 
             if isSeriesFolder(item_path):
-                basic_data = fbdut.getBasicMediaDataIndirectParent(db_connection_string, item_path)
+                basic_data = fbdut.getBasicMediaDataIndirectParent(db_config, item_path)
                 if basic_data:
                     final_entry.update({
                         "ttid": basic_data.ttid.split(":")[0],
                         "title": basic_data.seriesTitle,
                         "poster": basic_data.seriesPoster,
-                        "mediaType": 2,
+                        "mediaType": MediaType.series.value,
                     })
 
             if isSeasonsFolder(item_path):
-                basic_data = fbdut.getBasicMediaDataIndirectParent(db_connection_string, item_path)
+                basic_data = fbdut.getBasicMediaDataIndirectParent(db_config, item_path)
                 if basic_data:
                     final_entry.update({
                         "ttid": ":".join(basic_data.ttid.split(":")[0:2]),
                         "title": os.path.basename(item_path),
                         "poster": getSeasonPosterFromTVMaze(basic_data.ttid),
-                        "mediaType": 3,
+                        "mediaType": MediaType.season.value,
                     })
                     final_entry["episodeInfo"] = {
                         "seriesTitle": basic_data.seriesTitle,
                     }
 
             if isMoviesFolder(item_path):
-                basic_data = fbdut.getBasicMediaDataDirectParent(db_connection_string, item_path)
+                basic_data = fbdut.getBasicMediaDataDirectParent(db_config, item_path)
                 if basic_data:
                     final_entry.update({
                         "ttid": basic_data.ttid,
                         "title": basic_data.title,
                         "poster": basic_data.poster,
-                        "mediaType": 1,
+                        "mediaType": MediaType.movie.value,
                     })
             
             if isEpisodeFolder(item_path):
-                basic_data = fbdut.getBasicMediaDataDirectParent(db_connection_string, item_path)
+                basic_data = fbdut.getBasicMediaDataDirectParent(db_config, item_path)
                 if basic_data:
                     final_entry.update({
                         "ttid": basic_data.episodeTtid,
                         "title": basic_data.title,
                         "poster": basic_data.poster,
-                        "mediaType": 4,
+                        "mediaType": MediaType.episode.value,
                     })
 
                     series_ttid = (
@@ -1788,7 +1950,7 @@ def get_item_with_data():
             "type": FileType.file.value
             }
 
-            basic_data = fbdut.getBasicMediaData(db_connection_string, item_path)
+            basic_data = fbdut.getBasicMediaData(db_config, item_path)
             if basic_data:
                 final_entry.update({
                     "ttid": basic_data.episodeTtid or basic_data.ttid,
@@ -1801,7 +1963,7 @@ def get_item_with_data():
                     if basic_data.ttid and ":" in basic_data.ttid
                     else None
                 )
-                final_entry["mediaType"] = 4 if basic_data.seriesTitle else 1
+                final_entry["mediaType"] = MediaType.episode.value if basic_data.seriesTitle else MediaType.movie.value
                 
                 if series_ttid or basic_data.episodeSeason is not None or basic_data.episodeNumber is not None or basic_data.seriesTitle is not None:
                     final_entry["episodeInfo"] = {
@@ -1967,23 +2129,23 @@ def delete_folder():
             return jsonify({"error": "Cannot delete protected folder"}), 403
         if not os.path.exists(folder_path):
             return jsonify({"error": "Folder not found"}), 404
-        db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
-        if not db_connection_string:
-            return jsonify(resp.error_response("DB connection string is not configured")), 500 
+        db_config = getDatabaseConfig()
+        if not db_config:
+            return jsonify(resp.error_response("DB connection is not configured")), 500 
         if os.path.isdir(folder_path) and not os.listdir(folder_path):
             try:
-                children = fbdut.findChildren(db_connection_string, folder_path)
+                children = fbdut.findChildren(db_config, folder_path)
                 for child in children:
-                    fbdut.deleteBasicMediaData(db_connection_string, child)
+                    fbdut.deleteBasicMediaData(db_config, child)
             except Exception as e:
                 return jsonify({"error": f"Failed to delete folder from database: {str(e)}"}), 500
             os.rmdir(folder_path)  # Only works for empty directories
             return jsonify({"message": "Folder deleted successfully"}), 200
         elif os.path.isdir(folder_path):
             try:
-                children = fbdut.findChildren(db_connection_string, folder_path)
+                children = fbdut.findChildren(db_config, folder_path)
                 for child in children:
-                    fbdut.deleteBasicMediaData(db_connection_string, child)
+                    fbdut.deleteBasicMediaData(db_config, child)
             except Exception as e:
                 return jsonify({"error": f"Failed to delete folder from database: {str(e)}"}), 500
             shutil.rmtree(folder_path)  # Recursively delete non-empty directories
@@ -2013,7 +2175,7 @@ def delete_file():
     full_file_path = file_path
     if not os.path.exists(full_file_path):
         return jsonify({"error": "File not found"}), 404
-    db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
+    db_connection_string = getDatabaseConfig()
     if not db_connection_string:
         return jsonify(resp.error_response("DB connection string is not configured")), 500 
     try:
@@ -2034,7 +2196,7 @@ def rename_folder():
     folder = data.get('folder')
     newName = data.get('newName')
 
-    connection_string = getConfigurationInternal().get("DBConnectionString", "")
+    connection_string = getDatabaseConfig()
     if not connection_string:
         return jsonify({"error": "DB connection string is not configured"}), 500
 
@@ -2101,7 +2263,7 @@ def rename_file():
 
     try:
         os.rename(full_file_path, new_file_path)
-        if (fbdut.exists(getConfigurationInternal().get("DBConnectionString", ""), full_file_path)):
+        if (fbdut.exists(getDatabaseConfig(), full_file_path)):
             performAction(fbdut.renameBasicMediaData, old_path=full_file_path, new_path=new_file_path)
         return jsonify({"message": "File renamed successfully"}), 200
     except OSError as e:
@@ -2350,6 +2512,15 @@ def update_options():
 
     return jsonify({"message": "Settings updated successfully"}), 200
 
+def getDatabaseConfig():
+    if not os.path.exists('settings.json'):
+        return {}
+
+    with open('settings.json', 'r') as settings_file:
+        file_content = json.load(settings_file)
+        settings_data = file_content["database"] if "database" in file_content else {}
+    return settings_data
+
 def getConfigurationInternal():
     if not os.path.exists('settings.json'):
         return {}
@@ -2394,6 +2565,73 @@ def update_configuration():
         json.dump(settings_data, settings_file, indent=2, ensure_ascii=False)
 
     return jsonify({"message": "Configuration updated successfully"}), 200
+
+@app.route('/getDBConfiguration', methods=['GET'])
+def get_DB_configuration():
+    if not os.path.exists('settings.json'):
+        return jsonify({"error": "Settings file not found"}), 404
+
+    with open('settings.json', 'r') as settings_file:
+        file_content = json.load(settings_file)
+        settings_data = file_content["database"] if "database" in file_content else {}
+    return jsonify(settings_data), 200
+
+
+@app.route('/updateDBConfiguration', methods=['POST'])
+def update_DB_configuration():
+    data = request.get_json() or {}
+
+    if not data:
+        return jsonify({"error": "No database configuration data provided"}), 400
+    host = data.get('host')
+    port = data.get('port')
+    if not host or not port:
+        return jsonify({"error": "Both 'host' and 'port' are required"}), 400
+    
+    user = data.get('user')
+    password = data.get('password')
+    dbname = data.get('database')
+    built_data = {
+        'host': host,
+        'port': port
+    }
+    if  user and password:
+        built_data['user'] = user
+        built_data['password'] = password
+    if dbname:
+        built_data['database'] = dbname
+
+    settings_data = {}
+    try:
+        with open('settings.json', 'r', encoding='utf-8') as settings_file:
+            content = settings_file.read().strip()
+            if content:
+                settings_data = json.loads(content)
+    except (FileNotFoundError, json.JSONDecodeError):
+        settings_data = {}
+
+    if not isinstance(settings_data, dict):
+        settings_data = {}
+
+    settings_data["database"] = built_data
+
+    with open('settings.json', 'w', encoding='utf-8') as settings_file:
+        json.dump(settings_data, settings_file, indent=2, ensure_ascii=False)
+
+    return jsonify({"message": "Database configuration updated successfully"}), 200
+
+@app.route('/testDBConnection', methods=['POST'])
+def test_DB_connection():
+    data = request.get_json() or {}
+
+    if not data:
+        return jsonify({"error": "No database configuration data provided"}), 400
+
+    try:
+        test_connection_util(data)
+        return jsonify({"message": "Database connection successful"}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 @app.route('/getOmdbData', methods=['GET'])
 def get_omdb_data():
@@ -3007,7 +3245,7 @@ def serve_embedded_subtitle():
     return response
 
 def performActionNoErrors(action, *args, **kwargs):
-    db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
+    db_connection_string = getDatabaseConfig()
     if not db_connection_string:
         print("DB connection string is not configured")
     try:
@@ -3016,12 +3254,22 @@ def performActionNoErrors(action, *args, **kwargs):
     except Exception as e:
         print(f"Error performing action {(action.__name__)}: {str(e)}")
 
-def performAction(action, *args, **kwargs):
-    db_connection_string = getConfigurationInternal().get("DBConnectionString", "")
-    if not db_connection_string:
-        return jsonify(resp.error_response("DB connection string is not configured")), 500
+def performActionNoSuccessResult(action, *args, **kwargs):
+    db_config = getDatabaseConfig()
+    if not db_config:
+        return jsonify(resp.error_response("DB connection is not configured")), 500
     try:
-        result = action(db_connection_string, *args, **kwargs)
+        result = action(db_config, *args, **kwargs)
+        print(f"Action performed successfully: {(action.__name__)}")
+    except Exception as e:
+        return jsonify(resp.error_response(f"{str(e)}")), 500
+
+def performAction(action, *args, **kwargs):
+    db_config = getDatabaseConfig()
+    if not db_config:
+        return jsonify(resp.error_response("DB connection is not configured")), 500
+    try:
+        result = action(db_config, *args, **kwargs)
         return jsonify(resp.success_response(result)), 200
     except Exception as e:
         return jsonify(resp.error_response(f"{str(e)}")), 500
@@ -3128,6 +3376,30 @@ def get_basic_data_indirect_parent():
     if not path:
         return jsonify({"error": "Path is required"}), 400
     return performAction(fbdut.getBasicMediaDataIndirectParent, path=path)
+
+@app.route('/linkMetadata', methods=['POST'])
+def link_metadata():
+    data = request.get_json()
+    if not data:
+        return jsonify({"error": "No data provided"}), 400
+
+    fullpath = data.get('fullpath')
+    itemname = data.get('itemname')
+    if not fullpath or not itemname:
+        return jsonify({"error": "Full path and item name are required"}), 400
+
+    db_config = getDatabaseConfig()
+    if not db_config:
+        return jsonify({"error": "Database connection is not configured"}), 500
+
+    if (fbdut.exists(db_config, path=fullpath)):
+        return jsonify({"error": "Metadata is already linked to this media"}), 400
+
+    FileBasicData = generateMetadata(data)
+    if not FileBasicData:
+        return jsonify({"error": "Couldn't generate metadata for the provided data"}), 500
+    performActionNoSuccessResult(fbdut.addBasicMediaData, file_basic_data=FileBasicData)
+    return jsonify({"message": "Metadata linked successfully"}), 200
 
 if __name__ == '__main__':
     # Start the Flask app explicitly on Port 7000

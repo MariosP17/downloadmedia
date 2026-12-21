@@ -5,6 +5,8 @@ import { toast } from "react-hot-toast";
 import { isVideoExtension,cleanExtension, MediaItem, records, FileType, ExistingSubtitle } from "../../../Props";
 import { API_URL } from "../Actions/ApiUrl";
 import  EditSubtitlesModal  from "./EditSubtitlesModal";
+import UploadFileModal from "./UploadFileModal";
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
 type SubtitleResult = {
 	id?: string;
@@ -41,6 +43,7 @@ export default function SubsModal({ item, onClose, onChanged, options,config }: 
     const [subtitleToDelete, setSubtitleToDelete] = useState<ExistingSubtitle | null>(null);
 	const [subtitleInfo, setSubtitleInfo] = useState<any>({});
 	const [embeddedSubs, setEmbeddedSubs] = useState<string[]>([]);
+	const [openUploadModal, setOpenUploadModal] = useState<{ open: boolean; item: MediaItem | null }>({ open: false, item: null });
 
 	const isEpisodeFileNotInFolder = item.type === FileType.file && item.fullpath.replace(config["TVShowsFolder"]+"/","").split("/").length === 3;
 
@@ -274,7 +277,13 @@ export default function SubsModal({ item, onClose, onChanged, options,config }: 
 					)}
 
 					<section>
-						<h3 className="mb-2 mt-2 text-sm font-semibold text-zinc-300">Existing subtitles</h3>
+						<div className="flex items-center justify-between mb-2 mt-2 ">
+							<h3 className="text-sm font-semibold text-zinc-300">Existing subtitles</h3>
+							<button type="button" onClick={() => setOpenUploadModal({open: true, item: item})} className="rounded-lg bg-zinc-800 border border-zinc-600 p-1 text-sm font-medium text-white enabled:hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer">
+								<img src={`${basePath}/upload.svg`} alt="Upload" className="w-4 h-4 mr-2 inline" />
+								Upload Subtitle
+							</button>
+						</div>
 						{loadingExisting ? (
 							<p className="text-sm text-zinc-500">Loading subtitles...</p>
 						) : existingSubs.length === 0 ? (
@@ -403,6 +412,20 @@ export default function SubsModal({ item, onClose, onChanged, options,config }: 
 						onCancel={() => { setEditModalOpen(false); setSubtitleToEdit(null); }}
 					/>
                 )}
+				{openUploadModal.open && openUploadModal.item && (
+					<UploadFileModal
+						item={openUploadModal.item}
+						allowedExtensions={[".srt", ".vtt", ".sub", ".ass", ".ssa"]}
+						allowMultiple
+						forSubtitles
+						onClose={() => setOpenUploadModal({ open: false, item: null })}
+						onUploaded={(newSubtitles : ExistingSubtitle[]) => {
+							setExistingSubs((prev) => [...prev, ...newSubtitles]);
+							onChanged?.();
+							fetchSubtitleInfo();
+						}}
+					/>
+				)}
 			</div>
 		</div>
 	);

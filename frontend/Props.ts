@@ -62,6 +62,11 @@ export const OptionsNames : Record<string, string> =
     "jellyfin_api_key" : "Jellyfin API Key",
     "plex_api_key" : "Plex API Key",
     "subtitleDelayStep" : "Subtitle Delay Step (seconds)",
+    "database_host" : "Database Host",
+    "database_port" : "Database Port",
+    "database_user" : "Database User",
+    "database_password" : "Database Password",
+    "database_database" : "Database Name"
 
 };
 
@@ -179,6 +184,32 @@ export function applyBreak(name: string): string {
     return "break-words";
 };
 
-export function getLinkFromItem(item: MediaItem): string {
+export function getLinkFromItem(item: MediaItem): string | undefined {
+    if (!item.ttid) return undefined;
     return `/${item.mediaType === MediaType.movie ? 'movie' : 'series'}/${encodeURIComponent(item.episodeInfo?.seriesTtid ? [item.episodeInfo?.seriesTtid, item.episodeInfo?.season, item.episodeInfo?.episode].join(':') : item.ttid.split(':')[0])}/${encodeURIComponent(item.ttid.split(":").length === 2 ? item.episodeInfo?.seriesTitle || item.title : item.title)}${item.ttid.split(":").length === 2 ? `?season=${item.ttid.split(':')[1]}` : ''}`;
 }
+
+export function getMediaType(fullpath: string, config: any): MediaType | undefined {
+    const lowerPath = fullpath.toLowerCase();
+    if (lowerPath.startsWith(config.MoviesFolder.toLowerCase())) {
+        return MediaType.movie;
+    } else if (lowerPath.startsWith(config.TVShowsFolder.toLowerCase())) {
+        const replacedPath = lowerPath.replace(config.TVShowsFolder.toLowerCase()+"/", "");
+        if (replacedPath.split("/").length === 1) {
+            return MediaType.series;
+        } else if (replacedPath.split("/").length === 2) {
+            return MediaType.season;
+        } else if (replacedPath.split("/").length === 3) {
+            return MediaType.episode;
+        }
+    }
+    return undefined;
+}
+
+export type DatabaseConfig = {
+    host: string;
+    port: number;
+    user?: string;
+    password?: string;
+    database?: string;
+};

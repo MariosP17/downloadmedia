@@ -81,6 +81,45 @@ export default function RestApiConfiguration({ onApiReady }: RestApiConfiguratio
     }
     };
 
+    const testCurrentConfig = async () => {
+        const id = toast.loading("Testing REST API configuration...");
+        try{
+            setLoading(true);
+            const { rest_api_selection: restapioption, rest_api_url: restapiurl, rest_api_url_port: restapiurlport, rest_api_http_protocol: restapihttpprotocol } = restApiConfig;
+            const apiUrl = restapioption === "remote" && restapiurl && restapiurl.trim() !== ""
+                ? restapiurl.trim().replace(/\/+$/, "")
+                : `${restapihttpprotocol}://${window.location.hostname}:${restapiurlport || 7000}`;
+            const healthController = new AbortController();
+            const healthTimeout = setTimeout(() => {
+                healthController.abort();
+            }, 2000);
+            try {
+                const healthResponse = await fetch(`${apiUrl}/health`, {
+                    signal: healthController.signal,
+                });
+                const healthBody = await healthResponse.text();
+                if (!healthResponse.ok || healthBody !== "OK") {
+                    throw new Error(`API health check failed with status ${healthResponse.status}`);
+                }
+            }
+            catch (error) {
+                console.error("Error testing REST API configuration:", error);
+                toast.error("Could not connect to the API. Please check your REST API configuration." , { id });
+                return;
+            }
+            finally {
+                clearTimeout(healthTimeout);
+            }
+            toast.success("REST API configuration test successful", { id });
+        }
+        catch(error){
+            console.error("Error testing REST API configuration:", error);
+        }
+        finally{
+            setLoading(false);
+        }
+    }
+
     const onUpdateRestApiConfig = async (newValue : string) => {
             try{
                 setLoading(true);
@@ -158,7 +197,10 @@ export default function RestApiConfiguration({ onApiReady }: RestApiConfiguratio
             <OptionType disabled={restApiConfig["rest_api_selection"] !== "remote"} typeKey="rest_api_url" value={restApiConfig["rest_api_url"] || ""} type="<string>" onChange={(newValue) => setRestApiConfig((prev) => ({ ...prev, "rest_api_url": newValue }))} />
             <OptionType typeKey="rest_api_service_name" value={restApiConfig["rest_api_service_name"] || ""} type="<string>" onChange={(newValue) => setRestApiConfig((prev) => ({ ...prev, "rest_api_service_name": newValue }))} />
             <div className="flex justify-end">
-                <button onClick={saveRestApi} disabled={disabledSave} className="bg-blue-700 cursor-pointer enabled:hover:bg-blue-900 text-white font-bold py-2 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed">Save</button>
+                <div className="flex gap-2">
+                    <button onClick={testCurrentConfig} disabled={loading || ( restApiConfig?.rest_api_selection === "local" && (!restApiConfig?.rest_api_url || !restApiConfig?.rest_api_url_port) ) || ( restApiConfig?.rest_api_selection === "remote" && !restApiConfig?.rest_api_url )} className="bg-green-700 cursor-pointer enabled:hover:bg-green-900 text-white font-bold py-2 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed">Test</button>
+                    <button onClick={saveRestApi} disabled={disabledSave} className="bg-blue-700 cursor-pointer enabled:hover:bg-blue-900 text-white font-bold py-2 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed">Save</button>
+                </div>
             </div>
         {loading && (
             <ComponentLoader  name="REST API Configuration"/>

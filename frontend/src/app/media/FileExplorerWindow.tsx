@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useState, useRef} from "react";
 import { createPortal } from "react-dom";
 import { API_URL } from "../Actions/ApiUrl";
 import { toast } from "react-hot-toast";
-import { FileType, parseSizeToBytes, isSubtitleExtension,isVideoExtension, records, applyBreak, MediaItem, getLinkFromItem } from "../../../Props";
+import { FileType, getMediaType, isSubtitleExtension,isVideoExtension, records, applyBreak, MediaItem, getLinkFromItem, MediaType } from "../../../Props";
 import Link from "next/link";
 import MetadataWindow from "../components/MetadataWindow";
 import FallbackImage from "../components/fallbackimg";
@@ -24,6 +24,7 @@ interface FileExplorerWindowProps {
     options: records;
     onClose: () => void;
     updateParentSize(): Promise<void>;
+    updateParentMetadata(): Promise<void>;
 }
 
 type ArchiveJob = {
@@ -34,7 +35,7 @@ type ArchiveJob = {
   error?: string | null;
 };
 
-export default function FileExplorerWindow({ folderPath, options,config, onClose, updateParentSize }: FileExplorerWindowProps) {
+export default function FileExplorerWindow({ folderPath, options,config, onClose, updateParentSize, updateParentMetadata }: FileExplorerWindowProps) {
     const [items, setItems] = useState<MediaItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [path, setPath] = useState(folderPath);
@@ -221,6 +222,34 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
             });
         };
 
+    const tryLinkMetadata = async (item: MediaItem) => {
+        const id = toast.loading("Linking metadata...");
+        try {
+            const response = await fetch(`${await API_URL}/linkMetadata`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify(item),
+            });
+
+            if (!response.ok) {
+                throw new Error((await response.json()).error || "Failed to link metadata");
+            }
+
+            const data = await getItemWithData(item.fullpath);
+            if (!data) {
+                throw new Error("Failed to fetch updated item data after linking metadata, refresh the page to see the changes");
+            }
+            setItems((prevItems) => prevItems.map((i) => i.fullpath === data.fullpath ? data : i));
+            updateParentMetadata();
+            toast.success("Metadata linked successfully", { id });
+        } catch (error) {
+            console.error("Error linking metadata:", error);
+            toast.error(error instanceof Error ? error.message : "Failed to link metadata", { id });
+        }
+    };
+
     const renderActiveMenu = (item: MediaItem, kind: "season" | "item" | "episode") => {
         const itemKey = item.ttid || item.itemname;
         if (
@@ -258,6 +287,19 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                     <img src={`${baseUrl}/download.png`} alt="" className="inline w-4 h-4 mr-2" />
                     Download
                 </button>
+                {item.type == FileType.file && isVideoExtension(item.itemname) && !item.ttid && (
+                <button
+                  onClick={(e) => {
+                    e.preventDefault();
+                    tryLinkMetadata(activeMenu.item);
+                    setActiveMenu(null)
+                  }}
+                  className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                >
+                  <img src={ `${baseUrl}/link2.svg` } alt="Link Metadata" className="inline w-4 h-4 mr-2" />
+                  Link Metadata
+                </button>
+                )}
                 {item.type == FileType.file && isVideoExtension(item.itemname) && (
                 <button
                   onClick={(e) => {
@@ -311,8 +353,8 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                         Edit Subtitles
                     </button>
                 )}
-                {(activeMenu.item.type == FileType.folder || (activeMenu.item.type == FileType.file && isVideoExtension(activeMenu.item.itemname))) && (
-                    <Link href={getLinkFromItem(activeMenu.item)} passHref
+                {(activeMenu.item.type == FileType.folder || (activeMenu.item.type == FileType.file && isVideoExtension(activeMenu.item.itemname))) && activeMenu.item.ttid && (
+                    <Link href={getLinkFromItem(activeMenu.item) || "#"} passHref
                     className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
                     onClick={() => {setActiveMenu(null);}}
                 >
@@ -582,9 +624,22 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
     const handleMiddleClick = (e: React.MouseEvent<HTMLImageElement | HTMLDivElement>, item: MediaItem) => {
         if (e.button === 1) {
             e.preventDefault();
-            const url = baseUrl.trim() !== "" ? baseUrl.trim() + "/" + getLinkFromItem(item) :  getLinkFromItem(item);
+            const link = getLinkFromItem(item);
+            if (!link) return;
+            const url = baseUrl.trim() !== "" ? baseUrl.trim() + "/" + link :  link;
             return window.open(url, "_blank");
         }
+    };
+
+    const getFallbackImage = (item: MediaItem) => {
+        if (item.mediaType && (item.mediaType === MediaType.episode || item.mediaType === MediaType.movie)) {
+            return `${baseUrl}/no-poster-16-9.jpg`;
+        }
+        const frontendMediaType = getMediaType(item.fullpath, config);
+        if (frontendMediaType === MediaType.movie || frontendMediaType === MediaType.episode) {
+            return `${baseUrl}/no-poster-16-9.jpg`;
+        }
+        return `${baseUrl}/no-poster.jpg`;
     };
 
     return (
@@ -612,7 +667,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                                         <ComponentLoader name="Files" />
                                     </div>
                                 ) : (
-                                    <div className="flex flex-1 items-center justify-center flex-wrap gap-4">
+                                    <div className="flex min-w-0 flex-1 flex-wrap gap-4 lg:pr-2">
                                         {items.length === 0 ? (
                                             <div className="text-center text-zinc-500">
                                                 <p>No items found</p>
@@ -622,12 +677,13 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                                                 item.type === FileType.folder ? (
                                                 <div
                                                     key={item.ttid || item.itemname}
-                                                    className="shrink-0 relative min-w-25 max-w-35 items-center justify-center hover:p-0 p-1 rounded transition-[padding] duration-200"
+                                                    className="min-w-0 shrink-0 relative w-[calc((100%_-_1rem)/2)] lg:w-[calc((100%_-_3rem)/4)] hover:p-0 p-1 rounded transition-[padding] duration-200"
                                                     onContextMenu={(e) => openMenuAtRightClick(e, item, item.itemname.toLowerCase().includes("season") ? "season" : "episode")}
                                                 >
                                                 <FallbackImage
-                                                    className={`max-h-55 object-cover rounded ${ item.type === FileType.folder && "cursor-pointer" }`}
+                                                    className={`w-full max-h-55 object-cover rounded ${ item.type === FileType.folder && "cursor-pointer" }`}
                                                     src={item.poster || ""}
+                                                    fallback={getFallbackImage(item)}
                                                     alt={item.title || item.itemname}
                                                     onClick={() => {
                                                         if (item.type === FileType.folder) {
@@ -659,7 +715,9 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                                                 {renderActiveMenu(item, item.itemname.toLowerCase().includes("season") ? "season" : "episode")}
                                             </div>
                                             ) : (
-                                                <ItemCard key={item.ttid || item.itemname} item={item} openMenuAtRightClick={openMenuAtRightClick} toggleMoreClick={toggleMoreClick} renderActiveMenu={renderActiveMenu} />
+                                                <div key={item.ttid || item.itemname} className="min-w-0 w-[calc((100%_-_1rem)/2)] lg:w-[calc((100%_-_3rem)/4)]">
+                                                    <ItemCard item={item} openMenuAtRightClick={openMenuAtRightClick} toggleMoreClick={toggleMoreClick} renderActiveMenu={renderActiveMenu} />
+                                                </div>
                                             )
                                         )
                                     ))}
@@ -806,6 +864,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                     item={editSubtitlesModal.item}
                     onClose={() => setEditSubtitlesModal(null)}
                     onChanged={async () => {
+                    await fetchFiles();
                     await updateParentSize();
                     }}
                     options={options}

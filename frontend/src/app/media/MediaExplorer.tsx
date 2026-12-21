@@ -5,11 +5,12 @@ import { createPortal } from "react-dom";
 import { toast } from "react-hot-toast";
 import FallbackImage  from "../components/fallbackimg";
 import Loader from "../loader";
-import { FileType, MediaItem } from "../../../Props";
+import { FileType, MediaItem, MediaType } from "../../../Props";
 import ComponentLoader from "../componentLoader";
 import { API_URL } from "../Actions/ApiUrl";
 import MetadataWindow from "../components/MetadataWindow";
 import FileExplorerWindow from "./FileExplorerWindow";
+import SubsModal from "../components/SubsModal";
 import Link from "next/link";
 const baseUrl = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -33,17 +34,7 @@ type ArchiveJob = {
 
 
 export default function MediaExplorer({ config, options }: MediaExplorerProps) {
-    const scrollMoviesRef = useRef<HTMLDivElement>(null);
-    const scrollTVShowsRef = useRef<HTMLDivElement>(null);
-    const isDown = useRef(false);
-    const hasDragged = useRef(false);
-    const startX = useRef(0);
-    const scrollLeft = useRef(0);
-    const lastX = useRef(0);
-    const lastTime = useRef(0);
-    const velocity = useRef(0);
-    const rafId = useRef<number | null>(null);
-    const [isGrabbing, setIsGrabbing] = useState(false);
+
     const [MoviesItems, setMoviesItems] = useState<MediaItem[]>([]);
     const [TVShowsItems, setTVShowsItems] = useState<MediaItem[]>([]);
     const [filteredMoviesItems, setFilteredMoviesItems] = useState<MediaItem[]>([]);
@@ -72,6 +63,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
     const [showMetadata, setShowMetadata] = useState(false);
     const [metadataItem, setMetadataItem] = useState<MediaItem | null>(null);
     const [openFileExplorer, setOpenFileExplorer] = useState<{ isOpen: boolean; folderPath: string | null }>({ isOpen: false, folderPath: null });
+     const [editSubtitlesModal, setEditSubtitlesModal] = useState<{open: boolean, item: MediaItem } | null>(null);
 
     const archivePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -162,48 +154,6 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
         }
     }, [MOVIES_FOLDER, TVSHOWS_FOLDER]);
 
-
-    useEffect(() => {
-        if (loading) return;
-
-        const handleWheel = (event: WheelEvent) => {
-            const element = event.currentTarget;
-            if (
-                !(element instanceof HTMLElement) ||
-                element.scrollWidth <= element.clientWidth
-            ) {
-                return;
-            }
-
-            event.preventDefault();
-            const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY)
-                ? event.deltaX
-                : event.deltaY;
-            element.scrollLeft += delta;
-        };
-        const movies = scrollMoviesRef.current;
-        const tvShows = scrollTVShowsRef.current;
-
-        movies?.addEventListener("wheel", handleWheel, { passive: false });
-        tvShows?.addEventListener("wheel", handleWheel, { passive: false });
-
-        return () => {
-            movies?.removeEventListener("wheel", handleWheel);
-            tvShows?.removeEventListener("wheel", handleWheel);
-        };
-    }, [loading]);
-
-    const stopMomentum = () => {
-        if (rafId.current !== null) {
-            cancelAnimationFrame(rafId.current);
-            rafId.current = null;
-        }
-    };
-
-    useEffect(() => {
-        return () => stopMomentum();
-    }, []);
-
     useEffect(() => {
         const closeMenuOnOutsidePointer = (event: PointerEvent) => {
             const target = event.target;
@@ -215,159 +165,12 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
             }
             setActiveMenu(null);
         };
-        const closeMenuOnScroll = () => setActiveMenu(null);
 
         document.addEventListener("pointerdown", closeMenuOnOutsidePointer);
-        document.addEventListener("scroll", closeMenuOnScroll, true);
         return () => {
             document.removeEventListener("pointerdown", closeMenuOnOutsidePointer);
-            document.removeEventListener("scroll", closeMenuOnScroll, true);
         };
     }, []);
-
-    const handleMouseDownMovies = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || !scrollMoviesRef.current) return;
-    stopMomentum();
-    isDown.current = true;
-    hasDragged.current = false;
-    setIsGrabbing(true);
-    startX.current = e.clientX;
-    lastX.current = e.clientX;
-    lastTime.current = performance.now();
-    velocity.current = 0;
-    scrollLeft.current = scrollMoviesRef.current.scrollLeft;
-    };
-
-    const handleMouseMoveMovies = (e: React.MouseEvent<HTMLDivElement>) => {
-        if (!isDown.current || !scrollMoviesRef.current) return;
-        e.preventDefault();
-
-        const walk = e.clientX - startX.current;
-        if (Math.abs(walk) > 5) {
-            hasDragged.current = true;
-        }
-        scrollMoviesRef.current.scrollLeft = scrollLeft.current - walk;
-
-        const now = performance.now();
-        const dt = now - lastTime.current;
-        const dx = e.clientX - lastX.current;
-
-        if (dt > 60) {
-            velocity.current = 0;
-        }
-        if (dt > 0) {
-            const instantVelocity = (-dx / Math.max(dt, 8)) * 16;
-            velocity.current = velocity.current * 0.4 + instantVelocity * 0.6;
-        }
-
-        lastX.current = e.clientX;
-        lastTime.current = now;
-    };
-
-    const stopDraggingMovies = () => {
-        if (!isDown.current) return;
-        isDown.current = false;
-        setIsGrabbing(false);
-
-        // Skip coasting if the pointer was held still before release
-        if (performance.now() - lastTime.current > 60) return;
-
-        let currentVel = velocity.current;
-        if (Math.abs(currentVel) < 0.8) return;
-
-        let prevFrameTime = performance.now();
-
-        const step = (now: number) => {
-            const el = scrollMoviesRef.current;
-            if (!el) return;
-
-            const frameDt = Math.min(now - prevFrameTime, 50);
-            prevFrameTime = now;
-
-            el.scrollLeft += currentVel * (frameDt / 16);
-            currentVel *= Math.pow(0.90, frameDt / 16);
-
-            if (Math.abs(currentVel) >= 0.3) {
-                rafId.current = requestAnimationFrame(step);
-            } else {
-                rafId.current = null;
-            }
-        };
-
-        rafId.current = requestAnimationFrame(step);
-    };
-
-    const handleMouseDownSeries = (e: React.MouseEvent<HTMLDivElement>) => {
-        if (e.button !== 0 || !scrollTVShowsRef.current) return;
-        stopMomentum();
-        isDown.current = true;
-        hasDragged.current = false;
-        setIsGrabbing(true);
-        startX.current = e.clientX;
-        lastX.current = e.clientX;
-        lastTime.current = performance.now();
-        velocity.current = 0;
-        scrollLeft.current = scrollTVShowsRef.current.scrollLeft;
-    };
-
-    const handleMouseMoveSeries = (e: React.MouseEvent<HTMLDivElement>) => {
-        if (!isDown.current || !scrollTVShowsRef.current) return;
-        e.preventDefault();
-
-        const walk = e.clientX - startX.current;
-        if (Math.abs(walk) > 5) {
-            hasDragged.current = true;
-        }
-        scrollTVShowsRef.current.scrollLeft = scrollLeft.current - walk;
-
-        const now = performance.now();
-        const dt = now - lastTime.current;
-        const dx = e.clientX - lastX.current;
-
-        if (dt > 60) {
-            velocity.current = 0;
-        }
-        if (dt > 0) {
-            const instantVelocity = (-dx / Math.max(dt, 8)) * 16;
-            velocity.current = velocity.current * 0.4 + instantVelocity * 0.6;
-        }
-
-        lastX.current = e.clientX;
-        lastTime.current = now;
-    };
-
-    const stopDraggingSeries = () => {
-        if (!isDown.current) return;
-        isDown.current = false;
-        setIsGrabbing(false);
-
-        // Skip coasting if the pointer was held still before release
-        if (performance.now() - lastTime.current > 60) return;
-
-        let currentVel = velocity.current;
-        if (Math.abs(currentVel) < 0.8) return;
-
-        let prevFrameTime = performance.now();
-
-        const step = (now: number) => {
-            const el = scrollTVShowsRef.current;
-            if (!el) return;
-
-            const frameDt = Math.min(now - prevFrameTime, 50);
-            prevFrameTime = now;
-
-            el.scrollLeft += currentVel * (frameDt / 16);
-            currentVel *= Math.pow(0.90, frameDt / 16);
-
-            if (Math.abs(currentVel) >= 0.3) {
-                rafId.current = requestAnimationFrame(step);
-            } else {
-                rafId.current = null;
-            }
-        };
-
-        rafId.current = requestAnimationFrame(step);
-    };
 
     const toggleMoreClick = (
         e: React.MouseEvent<HTMLButtonElement>,
@@ -587,6 +390,16 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                     <img src={`${baseUrl}/metadata.svg`} alt="" className="inline w-4 h-4 mr-2" />
                     Folder Metadata
                 </button>
+                {activeMenu.item.mediaType === MediaType.movie && (
+                    <button
+                        type="button"
+                        className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                        onClick={(e) => {e.preventDefault(); setEditSubtitlesModal({open: true, item: activeMenu.item}); setActiveMenu(null);}}
+                    >
+                        <img src={`${baseUrl}/subs.svg`} alt="" className="inline w-4 h-4 mr-2" />
+                        Edit Subtitles
+                    </button>
+                )}
                 <button
                     type="button"
                     className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
@@ -649,6 +462,32 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
         }
     };
 
+    const updateFolderMetadata = async (path: string | null) => {
+        if (!path) return;
+        try{
+            const ret = await fetch(`${await API_URL}/getItemWithData?path=${encodeURIComponent(path)}`)
+            if (!ret.ok) {
+                throw new Error((await ret.json()).error || "Failed to fetch folder metadata");
+            }
+            const metadata = await ret.json();
+            const updateMetadata = (items: MediaItem[]) =>
+                items.map(item => item.fullpath === path ? metadata : item);
+            setMoviesItems(updateMetadata);
+            setTVShowsItems(updateMetadata);
+            setFilteredMoviesItems(updateMetadata);
+            setFilteredTVShowsItems(updateMetadata);
+            setActiveMenu(prev =>
+                prev?.item.fullpath === path
+                    ? { ...prev, item: metadata }
+                    : prev
+            );
+        
+        } catch (error) {
+            console.error("Error fetching folder metadata:", error);
+            toast.error("Error fetching folder metadata");
+        }
+    };
+
     return (
         <div>
             {!loading ? (
@@ -677,34 +516,18 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                     </button>
                 )}
                 </div>
-                <div id="movies-section" className="p-5 pb-2 bg-zinc-900 rounded-lg">
+                <div id="movies-section" className="p-5 pb-2 rounded-lg bg-zinc-900">
                     <h2 className="text-xl font-bold text-zinc-400 text-center mb-3">Movies</h2>
-                    <div
-                        ref={scrollMoviesRef}
-                        onMouseDown={handleMouseDownMovies}
-                        onMouseUp={stopDraggingMovies}
-                        onMouseLeave={stopDraggingMovies}
-                        onMouseMove={handleMouseMoveMovies}
-                        onDragStart={(e) => e.preventDefault()}
-                        onClickCapture={(e) => {
-                                if (hasDragged.current) {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    hasDragged.current = false; // Prevents blocking subsequent keyboard Enter clicks
-                                }
-                        }}
-                        className={`flex gap-4 overflow-x-auto pb-2 select-none search-scrollbar min-h-50 relative ${
-                            isGrabbing ? "cursor-grabbing" : "cursor-grab"
-                        }`} 
-                    >
+                    <div className="grid grid-cols-3 lg:grid-cols-4 gap-4 pb-2 min-h-50 relative">
                         {!moviesLoading && filteredMoviesItems?.map((item) => (
                             <div
                                 key={item.ttid || item.itemname}
-                                className="shrink-0 w-45 relative"
+                                className="min-w-0 relative"
                                 onContextMenu={(e) => openMenuAtRightClick(e, item, "movie")}
                             >
                                 <FallbackImage
-                                    className="max-h-65 w-full object-cover rounded"
+                                    className="sm:max-h-65 max-h-35 w-full object-cover rounded cursor-pointer sm:p-1 sm:hover:p-0 transition-[padding] duration-200"
+                                    fallback={`${baseUrl}/no-poster.jpg`}
                                     src={item.poster || ""}
                                     alt={item.title || item.itemname}
                                     onClick={() => {
@@ -727,15 +550,15 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                                     />
                                 </button>
                                 <div className="media-item-info mt-2">
-                                    <h3 className="truncate font-medium text-zinc-500" title={item.itemname}>
+                                    <p className="sm:text-lg text-xs truncate font-medium text-zinc-500" title={item.itemname}>
                                         {item.itemname}
-                                    </h3>
+                                    </p>
                                 </div>
                                 {renderActiveMenu(item, "movie")}
                             </div>
                         ))}
                         {filteredMoviesItems.length === 0 && !moviesLoading && (
-                            <div className="flex flex-col items-center justify-center w-full h-65">
+                            <div className="col-span-full flex flex-col items-center justify-center w-full h-65">
                                 <p className="text-center text-gray-500">No movies found</p>
                             </div>
                         )}
@@ -745,34 +568,18 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                     </div>
                 </div>
 
-                <div id="tvshows-section" className="p-5 pb-2 bg-zinc-900 rounded-lg mt-6">
+                <div id="tvshows-section" className="p-5 pb-2 rounded-lg bg-zinc-900 mt-6">
                     <h2 className="text-xl font-bold text-zinc-400 text-center mb-3">TV Shows</h2>
-                    <div 
-                    ref={scrollTVShowsRef}
-                        onMouseDown={handleMouseDownSeries}
-                        onMouseUp={stopDraggingSeries}
-                        onMouseLeave={stopDraggingSeries}
-                        onMouseMove={handleMouseMoveSeries}
-                        onDragStart={(e) => e.preventDefault()}
-                        onClickCapture={(e) => {
-                                if (hasDragged.current) {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    hasDragged.current = false; // Prevents blocking subsequent keyboard Enter clicks
-                                }
-                        }}
-                        className={`flex gap-4 overflow-x-auto pb-2 select-none search-scrollbar min-h-50 relative ${
-                            isGrabbing ? "cursor-grabbing" : "cursor-grab"
-                        }`} 
-                    >
+                    <div className="grid grid-cols-3 lg:grid-cols-4 gap-4 pb-2 min-h-50 relative">
                         {!tvShowsLoading && filteredTVShowsItems?.map((item) => (
                             <div
                                 key={item.ttid || item.itemname}
-                                className="shrink-0 w-45 relative"
+                                className="min-w-0 relative"
                                 onContextMenu={(e) => openMenuAtRightClick(e, item, "series")}
                             >
                                 <FallbackImage
-                                    className="max-h-65 w-full object-cover rounded"
+                                    className="sm:max-h-65 max-h-35 w-full object-cover rounded cursor-pointer sm:p-1 sm:hover:p-0 transition-[padding] duration-200"
+                                    fallback={`${baseUrl}/no-poster.jpg`}
                                     src={item.poster || ""}
                                     alt={item.title || item.itemname}
                                     onClick={() => {
@@ -795,15 +602,15 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                                     />
                                 </button>
                                 <div className="media-item-info mt-2">
-                                    <h3 className="truncate font-medium text-zinc-500" title={item.itemname}>
+                                    <p className="sm:text-lg text-xs truncate font-medium text-zinc-500" title={item.itemname}>
                                         {item.itemname}
-                                    </h3>
+                                    </p>
                                 </div>
                                 {renderActiveMenu(item, "series")}
                             </div>
                         ))}
                         {filteredTVShowsItems.length === 0 && !tvShowsLoading && (
-                            <div className="flex flex-col items-center justify-center w-full h-65">
+                            <div className="col-span-full flex flex-col items-center justify-center w-full h-65">
                                 <p className="text-center text-gray-500">No TV shows found</p>
                             </div>
                         )}
@@ -941,7 +748,18 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                 <MetadataWindow item={metadataItem} onClose={() => {setShowMetadata(false); setMetadataItem(null);}} />
             )}
             {openFileExplorer.isOpen && openFileExplorer.folderPath && (
-                <FileExplorerWindow folderPath={openFileExplorer.folderPath} options={options} config={config} onClose={() => setOpenFileExplorer({ isOpen: false, folderPath: null })} updateParentSize={async () => {await updateFolderSize(openFileExplorer.folderPath)}} />
+                <FileExplorerWindow folderPath={openFileExplorer.folderPath} options={options} config={config} onClose={() => setOpenFileExplorer({ isOpen: false, folderPath: null })} updateParentSize={async () => {await updateFolderSize(openFileExplorer.folderPath)}} updateParentMetadata={async () => {await updateFolderMetadata(openFileExplorer.folderPath)}} />
+            )}
+            {editSubtitlesModal && editSubtitlesModal.open && (
+                <SubsModal
+                    item={editSubtitlesModal.item}
+                    onClose={() => setEditSubtitlesModal(null)}
+                    onChanged={async () => {
+                    await updateFolderSize(editSubtitlesModal.item.fullpath);
+                    }}
+                    options={options}
+                    config={config}
+                />
             )}
         </div>
     );
