@@ -16,6 +16,7 @@ import Breadcrumb from "../components/Breadcrumb";
 import ArtPlayer from "../components/ArtPlayer";
 import ItemCard from "./ItemCard";
 import AddMediaModal from "./AddMediaModal";
+import ReplaceVideoModal from "../components/ReplaceVideoModal";
 
 const baseUrl = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -54,9 +55,12 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
     const [editSubtitleModal, setEditSubtitleModal] = useState<{open: boolean, item: MediaItem } | null>(null);
     const [editSubtitlesModal, setEditSubtitlesModal] = useState<{open: boolean, item: MediaItem } | null>(null);
     const [openAddMediaModal, setOpenAddMediaModal] = useState<{ isOpen: boolean; folderPath: string | null }>({ isOpen: false, folderPath: null });
+    const [unlinkMetadataModal, setUnlinkMetadataModal] = useState<{open: boolean, fullpath: string } | null>(null);
+    const [replaceVideoModal, setReplaceVideoModal] = useState<{open: boolean, fullPath: string } | null>(null);
 
     const [breadcrumbs, setBreadcrumbs] = useState<string[]>([]);
     const [pathsItemsDict, setPathsItemsDict] = useState<Map<string, MediaItem>>(new Map());
+    const [replacingVideo, setReplacingVideo] = useState(false);
 
     const [activeMenu, setActiveMenu] = useState<{
         kind: "season" | "item" | "episode";
@@ -224,10 +228,10 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
             });
         };
 
-    const tryLinkMetadata = async (item: MediaItem) => {
-        const id = toast.loading("Linking metadata...");
+    const tryGenerateMetadata = async (item: MediaItem) => {
+        const id = toast.loading("Generating metadata...");
         try {
-            const response = await fetch(`${await API_URL}/linkMetadata`, {
+            const response = await fetch(`${await API_URL}/generateMetadata`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -236,19 +240,47 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
             });
 
             if (!response.ok) {
-                throw new Error((await response.json()).error || "Failed to link metadata");
+                throw new Error((await response.json()).error || "Failed to generate metadata");
             }
 
             const data = await getItemWithData(item.fullpath);
             if (!data) {
-                throw new Error("Failed to fetch updated item data after linking metadata, refresh the page to see the changes");
+                throw new Error("Failed to fetch updated item data after generating metadata, refresh the page to see the changes");
             }
             setItems((prevItems) => prevItems.map((i) => i.fullpath === data.fullpath ? data : i));
             updateParentMetadata();
-            toast.success("Metadata linked successfully", { id });
+            toast.success("Metadata generated successfully", { id });
         } catch (error) {
-            console.error("Error linking metadata:", error);
-            toast.error(error instanceof Error ? error.message : "Failed to link metadata", { id });
+            console.error("Error generating metadata:", error);
+            toast.error(error instanceof Error ? error.message : "Failed to generate metadata", { id });
+        }
+    };
+
+    const unlinkMetadata = async (fullpath: string) => {
+        const id = toast.loading("Unlinking metadata...");
+        try {
+            const response = await fetch(`${await API_URL}/unlinkMetadata`, {
+                method: "DELETE",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ fullpath }),
+            });
+
+            if (!response.ok) {
+                throw new Error((await response.json()).error || "Failed to unlink metadata");
+            }
+             const data = await getItemWithData(fullpath);
+            if (!data) {
+                throw new Error("Failed to fetch updated item data after unlinking metadata, refresh the page to see the changes");
+            }
+            setItems((prevItems) => prevItems.map((i) => i.fullpath === data.fullpath ? data : i));
+            await updateParentMetadata();
+
+            toast.success("Metadata unlinked successfully", { id });
+        } catch (error) {
+            console.error("Error unlinking metadata:", error);
+            toast.error(error instanceof Error ? error.message : "Failed to unlink metadata", { id });
         }
     };
 
@@ -293,27 +325,42 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                 <button
                   onClick={(e) => {
                     e.preventDefault();
-                    tryLinkMetadata(activeMenu.item);
+                    tryGenerateMetadata(activeMenu.item);
                     setActiveMenu(null)
                   }}
                   className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
                 >
-                  <img src={ `${baseUrl}/link2.svg` } alt="Link Metadata" className="inline w-4 h-4 mr-2" />
-                  Link Metadata
+                  <img src={ `${baseUrl}/link2.svg` } alt="Generate Metadata" className="inline w-4 h-4 mr-2" />
+                  Generate Metadata
                 </button>
                 )}
                 {item.type == FileType.file && isVideoExtension(item.itemname) && (
-                <button
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setVideoPlayer({open: true, item: activeMenu.item});
-                    setActiveMenu(null)
-                  }}
-                  className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                >
-                  <img src={ `${baseUrl}/play.svg` } alt="Play Video" className="inline w-4 h-4 mr-2" />
-                  Play Video
-                </button>
+                    <div>
+                    {!replacingVideo && (
+                        <button
+                        onClick={(e) => {
+                            e.preventDefault();
+                            setVideoPlayer({open: true, item: activeMenu.item});
+                            setActiveMenu(null)
+                        }}
+                        className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                        >
+                        <img src={ `${baseUrl}/play.svg` } alt="Play Video" className="inline w-4 h-4 mr-2" />
+                        Play Video
+                        </button>
+                    )}
+                    <button
+                    onClick={(e) => {
+                        e.preventDefault();
+                        setReplaceVideoModal({open: true, fullPath: activeMenu.item.fullpath});
+                        setActiveMenu(null)
+                    }}
+                    className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                    >
+                    <img src={ `${baseUrl}/replaceVideo.svg` } alt="Replace Video" className="inline w-4 h-4 mr-2" />
+                    Replace
+                    </button>
+                </div>
                 )}
                 <button
                     type="button"
@@ -364,6 +411,19 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                     <img src={`${baseUrl}/link.svg`} alt="" className="inline w-4 h-4 mr-2" />
                     Go to {kind === "item" ? activeMenu.item.episodeInfo ? "episode" : "movie" : kind} page
                 </Link>  
+                )}
+                {item.type == FileType.file && isVideoExtension(item.itemname) && item.ttid && (
+                <button
+                    onClick={(e) => {
+                    e.preventDefault();
+                    setUnlinkMetadataModal({open: true, fullpath: activeMenu.item.fullpath});
+                    setActiveMenu(null)
+                    }}
+                    className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                >
+                    <img src={ `${baseUrl}/unlink.svg` } alt="Generate Metadata" className="inline w-4 h-4 mr-2" />
+                    Unlink Metadata
+                </button>
                 )}
                 <button
                     type="button"
@@ -907,6 +967,50 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                     onClose={() => setOpenAddMediaModal({ isOpen: false, folderPath: null })}
                     refreshParent={async () => {
                         await fetchFiles(openAddMediaModal?.folderPath || undefined);
+                        await updateParentSize();
+                    }}
+                />
+            )}
+            {unlinkMetadataModal && unlinkMetadataModal.open && (
+                <div onClick={() => setUnlinkMetadataModal(null)} className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+                    <div onClick={(e) => e.stopPropagation()} className="bg-zinc-900 border border-zinc-800 w-full max-w-md rounded-xl p-5 flex flex-col shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-zinc-800 pb-3 mb-4">
+                            <label className="block text-sm font-bold text-zinc-400 tracking-wider">Unlink Metadata</label>
+                            <button 
+                                onClick={() => setUnlinkMetadataModal(null)}
+                                className="text-zinc-400 hover:text-white font-bold cursor-pointer text-sm"
+                            >
+                                ✕
+                            </button>
+                        </div>
+                        <p className="text-zinc-400 mb-4">Are you sure you want to unlink the metadata for this item?</p>
+                        <div className="flex justify-end space-x-2">
+                            <button 
+                                onClick={() => setUnlinkMetadataModal(null)}
+                                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg cursor-pointer"
+                            >
+                                Cancel
+                            </button>
+                            <button 
+                                onClick={async () => {
+                                    await unlinkMetadata(unlinkMetadataModal.fullpath);
+                                    setUnlinkMetadataModal(null);
+                                }}
+                                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg cursor-pointer"
+                            >
+                                Unlink
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {replaceVideoModal && replaceVideoModal.open && (
+                <ReplaceVideoModal
+                    fullPath={replaceVideoModal.fullPath}
+                    onClose={() => setReplaceVideoModal(null)}
+                    toggleIsReplacing={(isReplacing: boolean) => setReplacingVideo(isReplacing)}
+                    refreshParent={async () => {
+                        await fetchFiles(replaceVideoModal?.fullPath.split('/').slice(0, -1).join('/') || undefined);
                         await updateParentSize();
                     }}
                 />

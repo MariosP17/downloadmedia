@@ -2379,7 +2379,8 @@ def add_media():
         return jsonify({"error": "Seasons is required for series"}), 400
     if media_type == MediaType.episode.value and (not episode or not season_folder):
         return jsonify({"error": "Episode and season folder are required for episodes"}), 400
-    if media_type == MediaType.episode.value or media_type == MediaType.season.value:
+    year = None
+    if media_type == MediaType.series.value or media_type == MediaType.movie.value:
         try:
             year = int(year_value)
         except ValueError:
@@ -2401,7 +2402,11 @@ def add_media():
     media_folder = configured_media_root / season_folder / f"S{str(extract_season_from_folder_name(season_folder)).zfill(2)}E{str(episode).zfill(2)} {clean_name}" if media_type == MediaType.episode.value else configured_media_root / f"{clean_name} ({year})"
     if media_folder.resolve().parent != media_root and media_type != MediaType.episode.value:
         return jsonify({"error": "Invalid media folder name"}), 400
-    elif media_folder.resolve().parent != media_root / season_folder and media_type == MediaType.episode.value:
+    elif (
+    media_type == MediaType.episode.value
+    and season_folder is not None
+    and media_folder.resolve().parent != media_root / season_folder
+):
         return jsonify({"error": "Invalid media folder name"}), 400
 
     try:
@@ -2562,6 +2567,116 @@ def upload_media():
         "files": [Path(path).name for path in uploaded_files],
         "metadataJobId": metadata_job_id,
     }), 201
+
+@app.route('/replaceVideo', methods=['POST'])
+def replace_video_file():
+    data = request.form
+    file = request.files.get('file')
+    full_file_path = data.get('fullPath')
+
+    if not file or not full_file_path:
+        return jsonify({"error": "Both 'file' and 'fullPath' are required"}), 400
+    if not is_path_within_configured_roots(full_file_path):
+        return jsonify({"error": "Access to the specified file is not allowed."}), 403
+    filename = secure_filename(file.filename or "")
+    if not filename:
+        return jsonify({"error": "The uploaded file must have a valid filename"}), 400
+
+    backup_path = None
+    staging_path = None
+    original_moved = False
+    try:
+        if not os.path.exists(full_file_path):
+            return jsonify({"error": "Old file not found"}), 404
+
+        original_path = Path(full_file_path)
+        target_path = original_path.with_name(filename)
+
+        backup_fd, backup_path = tempfile.mkstemp(
+            prefix=f".{original_path.name}.",
+            suffix=".backup",
+            dir=original_path.parent,
+        )
+        os.close(backup_fd)
+        os.replace(original_path, backup_path)
+        original_moved = True
+
+        staging_fd, staging_path = tempfile.mkstemp(
+            prefix=f".{target_path.name}.",
+            suffix=".upload",
+            dir=target_path.parent,
+        )
+        os.close(staging_fd)
+        try:
+            file.save(staging_path)
+        except Exception as e:
+            raise OSError(f"Upload failed: {e}") from e
+        os.replace(staging_path, target_path)
+        staging_path = None
+
+        try:
+            os.remove(backup_path)
+        except OSError as cleanup_error:
+            return jsonify({
+                "error": (
+                    f"Video file was replaced, but the old-file backup "
+                    f"could not be deleted: {cleanup_error}. Backup: {backup_path}"
+                )
+            }), 500
+        backup_path = None
+        return jsonify({"message": "Video file replaced successfully"}), 200
+    except OSError as e:
+        staging_cleanup_error = None
+        if staging_path and os.path.exists(staging_path):
+            try:
+                os.remove(staging_path)
+                staging_path = None
+            except OSError as cleanup_error:
+                staging_cleanup_error = cleanup_error
+
+        restore_error = None
+        if original_moved and backup_path:
+            try:
+                os.replace(backup_path, original_path)
+                original_moved = False
+                backup_path = None
+            except OSError as error:
+                restore_error = error
+        elif backup_path and os.path.exists(backup_path):
+            try:
+                os.remove(backup_path)
+                backup_path = None
+            except OSError as cleanup_error:
+                restore_error = cleanup_error
+
+        if restore_error:
+            backup_message = (
+                f" The original file remains at {backup_path}."
+                if original_moved else ""
+            )
+            staging_message = (
+                f" Temporary upload remains at {staging_path}."
+                if staging_cleanup_error else ""
+            )
+            return jsonify({
+                "error": (
+                    f"Failed to replace video file: {e}. "
+                    f"Could not restore or clean up temporary files: {restore_error}."
+                    f"{backup_message}{staging_message}"
+                )
+            }), 500
+        if staging_cleanup_error:
+            return jsonify({
+                "error": (
+                    f"Failed to replace video file: {e}. "
+                    f"Could not remove temporary upload: {staging_cleanup_error}. "
+                    f"Temporary file: {staging_path}"
+                )
+            }), 500
+        return jsonify({"error": str(e)}), 500
+    finally:
+        refresh_all_libraries()
+        write_refresh_libraries_log(initiator='video_replace')
 
 @app.route('/mediaMetadataStatus/<job_id>', methods=['GET'])
 def get_media_metadata_status(job_id):
@@ -3657,8 +3772,8 @@ def get_basic_data_indirect_parent():
         return jsonify({"error": "Path is required"}), 400
     return performAction(fbdut.getBasicMediaDataIndirectParent, path=path)
 
-@app.route('/linkMetadata', methods=['POST'])
-def link_metadata():
+@app.route('/generateMetadata', methods=['POST'])
+def generate_metadata():
     data = request.get_json()
     if not data:
         return jsonify({"error": "No data provided"}), 400
@@ -3680,6 +3795,26 @@ def link_metadata():
         return jsonify({"error": "Couldn't generate metadata for the provided data"}), 500
     performActionNoSuccessResult(fbdut.addBasicMediaData, file_basic_data=FileBasicData)
     return jsonify({"message": "Metadata linked successfully"}), 200
+
+@app.route('/unlinkMetadata', methods=['DELETE'])
+def unlink_metadata():
+    data = request.get_json()
+    if not data:
+        return jsonify({"error": "No data provided"}), 400
+
+    fullpath = data.get('fullpath')
+    if not fullpath:
+        return jsonify({"error": "Full path is required"}), 400
+
+    db_config = getDatabaseConfig()
+    if not db_config:
+        return jsonify({"error": "Database connection is not configured"}), 500
+
+    if not (fbdut.exists(db_config, path=fullpath)):
+        return jsonify({"error": "Metadata is not linked to this media"}), 400
+
+    performActionNoSuccessResult(fbdut.deleteBasicMediaData, path=fullpath)
+    return jsonify({"message": "Metadata unlinked successfully"}), 200
 
 if __name__ == '__main__':
     # Start the Flask app explicitly on Port 7000
