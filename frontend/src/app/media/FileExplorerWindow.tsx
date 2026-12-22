@@ -15,6 +15,7 @@ import Loader from "../../app/loader";
 import Breadcrumb from "../components/Breadcrumb";
 import ArtPlayer from "../components/ArtPlayer";
 import ItemCard from "./ItemCard";
+import AddMediaModal from "./AddMediaModal";
 
 const baseUrl = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -52,6 +53,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
     const [metadataItem, setMetadataItem] = useState<MediaItem | null>(null);
     const [editSubtitleModal, setEditSubtitleModal] = useState<{open: boolean, item: MediaItem } | null>(null);
     const [editSubtitlesModal, setEditSubtitlesModal] = useState<{open: boolean, item: MediaItem } | null>(null);
+    const [openAddMediaModal, setOpenAddMediaModal] = useState<{ isOpen: boolean; folderPath: string | null }>({ isOpen: false, folderPath: null });
 
     const [breadcrumbs, setBreadcrumbs] = useState<string[]>([]);
     const [pathsItemsDict, setPathsItemsDict] = useState<Map<string, MediaItem>>(new Map());
@@ -159,10 +161,10 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
             }
         }
 
-    const fetchFiles = async () => {
+    const fetchFiles = async (path?: string) => {
         try {
             setLoading(true);
-            const res = await fetch(`${await API_URL}/getItemsWithData?folder=${encodeURIComponent(folderPath)}`);
+            const res = await fetch(`${await API_URL}/getItemsWithData?folder=${encodeURIComponent(path || folderPath)}`);
             if (!res.ok) throw new Error((await res.json()).error || "Failed to fetch files");
             const data = await res.json();
             setItems(data.items || []);
@@ -667,7 +669,16 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                                         <ComponentLoader name="Files" />
                                     </div>
                                 ) : (
-                                    <div className="flex min-w-0 flex-1 flex-wrap gap-4 lg:pr-2">
+                                    <div className="flex w-full flex-col">
+                                        {path.startsWith(config?.TVShowsFolder) && path.replace((config?.TVShowsFolder || "")+ "/", "").split("/").length === 2 && (
+                                            <div className="flex justify-end text-zinc-400 mb-2">
+                                                <button className="flex p-1 rounded-lg border border-zinc-700 cursor-pointer items-center hover:opacity-80 transition-opacity bg-zinc-800 text-zinc-300" onClick={() => setOpenAddMediaModal({ isOpen: true, folderPath: path })}>
+                                                    <img src={`${baseUrl}/plus.svg`} alt="Upload" className="w-5 h-5" />
+                                                    Add Episode
+                                                </button>
+                                            </div>
+                                        )}
+                                        <div className="flex min-w-0 flex-1 flex-wrap gap-4 lg:pr-2">
                                         {items.length === 0 ? (
                                             <div className="text-center text-zinc-500">
                                                 <p>No items found</p>
@@ -721,6 +732,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                                             )
                                         )
                                     ))}
+                                    </div>
                                 </div>
                                 )}
                             </div>
@@ -887,6 +899,17 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                         <ArtPlayer item={videoPlayer.item} opts={options} />
                     </div>
                 </div>
+            )}
+            {openAddMediaModal.isOpen && (
+                <AddMediaModal
+                    folder={openAddMediaModal.folderPath}
+                    mediaType={MediaType.episode}
+                    onClose={() => setOpenAddMediaModal({ isOpen: false, folderPath: null })}
+                    refreshParent={async () => {
+                        await fetchFiles(openAddMediaModal?.folderPath || undefined);
+                        await updateParentSize();
+                    }}
+                />
             )}
         </div>
     );

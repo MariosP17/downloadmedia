@@ -1,7 +1,7 @@
 "use client"
 
 import { MediaType, MetadataNames } from "../../../Props";
-import { MediaItem} from "../../../Props";
+import { MediaItem, applyBreak} from "../../../Props";
 
 interface MetadataWindowProps {
     item: MediaItem;
@@ -40,7 +40,7 @@ export default function MetadataWindow({ item, onClose }: MetadataWindowProps) {
                             <div className="flex flex-col gap-1">
                                 <p className="text-sm text-zinc-400">Season: <span className="text-zinc-200">{item.episodeInfo?.season}</span></p>
                                 <p className="text-sm text-zinc-400">Episode: <span className="text-zinc-200">{item.episodeInfo?.episode}</span></p>
-                                <p className="text-sm text-zinc-400">Series: <span className="text-zinc-200">{item.episodeInfo?.seriesTitle}</span></p>
+                                <p className="text-sm text-zinc-400">Series: <span className={`text-zinc-200 ${applyBreak(item.episodeInfo?.seriesTitle || '')}`}>{item.episodeInfo?.seriesTitle}</span></p>
                                 <p className="text-sm text-zinc-400">Series TTID: <span className="text-zinc-200">{item.episodeInfo?.seriesTtid}</span></p>
                             </div>
                         </div>
@@ -49,7 +49,7 @@ export default function MetadataWindow({ item, onClose }: MetadataWindowProps) {
                                 {Object.entries(item).filter(([key]) => !hiddenMetadata.includes(key)).map(([key, value]) => (
                                     <tr key={key}>
                                         <td className="px-2 py-1 border-b border-zinc-700">{MetadataNames[key] || key}</td>
-                                        <td className="px-2 py-1 border-b border-zinc-700">{value}</td>
+                                        <td className={`px-2 py-1 border-b border-zinc-700 ${applyBreak(value.toString())}`}>{value}</td>
                                     </tr>
                                     
                                 ))}
@@ -68,14 +68,14 @@ export default function MetadataWindow({ item, onClose }: MetadataWindowProps) {
                                 {Object.entries(item).filter(([key]) => !hiddenMetadata.includes(key)).map(([key, value]) => (
                                     <tr key={key}>
                                         <td className="px-2 py-1 border-b border-zinc-700">{MetadataNames[key] || key}</td>
-                                        <td className="px-2 py-1 border-b border-zinc-700">{value}</td>
+                                        <td className={`px-2 py-1 border-b border-zinc-700 ${applyBreak(value.toString())}`}>{value}</td>
                                     </tr>
                                     
                                 ))}
                                 {item.episodeInfo && Object.entries(item.episodeInfo).filter(([key]) => !hiddenMetadata.includes(key)).map(([key, value]) => (
                                     <tr key={key}>
                                         <td className="px-2 py-1 border-b border-zinc-700">{MetadataNames[`episodeInfo.${key}`] || key}</td>
-                                        <td className="px-2 py-1 border-b border-zinc-700">{value}</td>
+                                        <td className={`px-2 py-1 border-b border-zinc-700 ${applyBreak(value.toString())}`}>{value}</td>
                                     </tr>
                                 ))}
                             </tbody>

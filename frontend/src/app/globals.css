@@ -335,3 +335,50 @@ input:checked + .slider-options:before {
 .clear-btn:hover {
   color: red;
 }
+
+.media-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 2px solid #cbd5e1;
+  border-radius: 4px;
+  background-color: #ffffff;
+  cursor: pointer;
+  display: grid;
+  place-content: center;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+/* Hover & focus states */
+.media-checkbox:hover {
+  border-color: #3b82f6;
+}
+
+.media-checkbox:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+/* Checked state: blue background */
+.media-checkbox:checked {
+  background-color: #2563eb;
+  border-color: #2563eb;
+}
+
+/* White tick using a rotated CSS border */
+.media-checkbox::after {
+  content: "";
+  width: 5px;
+  height: 9px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  margin-bottom: 2px;
+  transition: transform 0.12s ease-in-out;
+}
+
+.media-checkbox:checked::after {
+  transform: rotate(45deg) scale(1);
+}

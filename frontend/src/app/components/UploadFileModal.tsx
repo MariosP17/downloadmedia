@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { API_URL } from "../Actions/ApiUrl";
 import { toast } from "react-hot-toast";
-import { MediaItem, ExistingSubtitle, FileType, isVideoExtension } from "../../../Props";
+import { MediaItem, ExistingSubtitle, FileType, isVideoExtension,formatFileSize } from "../../../Props";
 type UploadFileModalProps = {
   item: MediaItem;
   allowedExtensions?: string[];
@@ -172,12 +172,6 @@ export default function UploadFileModal({ item, allowedExtensions, allowMultiple
     } finally {
       setUploading(false);
     }
-  };
-
-  const formatFileSize = (size: number) => {
-    if (size < 1024) return `${size} B`;
-    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-    return `${(size / (1024 * 1024)).toFixed(1)} MB`;
   };
 
   return (

@@ -20,6 +20,7 @@ import json
 from collections import defaultdict
 from urllib.parse import unquote
 from dotenv import load_dotenv, set_key
+from werkzeug.utils import secure_filename
 import chardet
 import hashlib
 from backend.Abstract.TestConnection import test_connection_util
@@ -112,6 +113,8 @@ batch_progress_lock = threading.RLock()
 archive_jobs_lock = threading.RLock()
 ARCHIVE_JOB_TTL_SECONDS = 3600
 ARCHIVE_CHUNK_SIZE = 1024 * 1024
+media_metadata_jobs = {}
+media_metadata_jobs_lock = threading.Lock()
 
 def remove_archive_temp_file(temp_zip_path, job_id, reason):
     if not temp_zip_path or not os.path.exists(temp_zip_path):
@@ -2294,6 +2297,283 @@ def create_folder():
         return jsonify({"message": "Folder created successfully"}), 200
     except OSError as e:
         return jsonify({"error": str(e)}), 500
+
+def _cleanup_media_metadata_jobs():
+    cutoff = time() - ARCHIVE_JOB_TTL_SECONDS
+    with media_metadata_jobs_lock:
+        expired_jobs = [
+            job_id
+            for job_id, job in media_metadata_jobs.items()
+            if job["status"] in ("completed", "failed") and job["updated_at"] < cutoff
+        ]
+        for job_id in expired_jobs:
+            del media_metadata_jobs[job_id]
+
+def _generate_uploaded_media_metadata(job_id, file_path, media_type):
+    with media_metadata_jobs_lock:
+        media_metadata_jobs[job_id]["status"] = "running"
+        media_metadata_jobs[job_id]["updated_at"] = time()
+
+    try:
+        db_config = getDatabaseConfig()
+        if not db_config:
+            raise RuntimeError("Database connection is not configured")
+
+        if media_type == MediaType.movie.value:
+            metadata = generate_movie_metadata(file_path, os.path.basename(file_path))
+        else:
+            metadata = generate_episode_metadata(file_path, os.path.basename(file_path))
+
+        if not metadata:
+            raise RuntimeError("Could not generate media metadata")
+
+        fbdut.addBasicMediaData(db_config, FileBasicData(**metadata))
+        with media_metadata_jobs_lock:
+            media_metadata_jobs[job_id].update(status="completed", updated_at=time())
+    except Exception as error:
+        print(f"Metadata generation failed for {file_path}: {error}")
+        with media_metadata_jobs_lock:
+            media_metadata_jobs[job_id].update(
+                status="failed",
+                error=str(error),
+                updated_at=time(),
+            )
+
+    try:
+        refresh_all_libraries()
+    except Exception as error:
+        print(f"Library refresh failed after uploading {file_path}: {error}")
+
+def _refresh_libraries_after_upload(file_path):
+    try:
+        refresh_all_libraries()
+    except Exception as error:
+        print(f"Library refresh failed after uploading {file_path}: {error}")
+
+def extract_season_from_folder_name(folder_name):
+    lowered_name = folder_name.split("/")[-1].lower()
+    if "season" in lowered_name:
+        return int(lowered_name.replace("season ", "").strip())
+    else: return 0  # Default to season 0 if not specified
+
+@app.route('/addMedia', methods=['POST'])
+def add_media():
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Media data must be a JSON object"}), 400
+    name = data.get("name")
+    year_value = data.get("year")
+    media_type = data.get("mediaType")
+    seasons = data.get("seasons")
+    episode = data.get("episode")
+    season_folder = data.get("seasonFolder")
+
+    if not isinstance(name, str) or not name.strip():
+        return jsonify({"error": "A media name is required"}), 400
+    if not media_type or not isinstance(media_type, (int, str)):
+        return jsonify({"error": "Media type is required"}), 400
+    media_type = int(media_type)
+    if (media_type == MediaType.movie.value or media_type == MediaType.series.value) and (isinstance(year_value, bool) or not isinstance(year_value, (int, str))):
+        return jsonify({"error": "A valid movie year is required"}), 400
+    if media_type == MediaType.series.value and not seasons:
+        return jsonify({"error": "Seasons is required for series"}), 400
+    if media_type == MediaType.episode.value and (not episode or not season_folder):
+        return jsonify({"error": "Episode and season folder are required for episodes"}), 400
+    if media_type == MediaType.episode.value or media_type == MediaType.season.value:
+        try:
+            year = int(year_value)
+        except ValueError:
+            return jsonify({"error": "A valid movie year is required"}), 400
+        if year < 1800 or year > datetime.now().year + 1:
+            return jsonify({"error": "Movie year is out of range"}), 400
+
+    clean_name = name.strip()
+    if (
+        clean_name in (".", "..")
+        or "/" in clean_name
+        or "\\" in clean_name
+        or any(ord(character) < 32 for character in clean_name)
+    ):
+        return jsonify({"error": "Media name contains invalid path characters"}), 400
+
+    configured_media_root = Path(get_configured_media_folder("MoviesFolder", "Movies")) if media_type == MediaType.movie.value else Path(get_configured_media_folder("TVShowsFolder", "TV-Shows"))
+    media_root = configured_media_root.resolve()
+    media_folder = configured_media_root / season_folder / f"S{str(extract_season_from_folder_name(season_folder)).zfill(2)}E{str(episode).zfill(2)} {clean_name}" if media_type == MediaType.episode.value else configured_media_root / f"{clean_name} ({year})"
+    if media_folder.resolve().parent != media_root and media_type != MediaType.episode.value:
+        return jsonify({"error": "Invalid media folder name"}), 400
+    elif media_folder.resolve().parent != media_root / season_folder and media_type == MediaType.episode.value:
+        return jsonify({"error": "Invalid media folder name"}), 400
+
+    try:
+        configured_media_root.mkdir(parents=True, exist_ok=True)
+        media_folder.mkdir()
+    except FileExistsError:
+        return jsonify({"error": "A media with that data already exists"}), 409
+    except OSError as error:
+        return jsonify({"error": str(error)}), 500
+
+    if media_type == MediaType.series.value:
+        if "," in seasons:
+            try:
+                parsed_seasons = [int(season.strip()) for season in seasons.split(",")]
+            except ValueError:
+                return jsonify({"error": "Seasons must be a list of positive integers"}), 400
+        elif "-" in seasons:
+            try:
+                start, end = map(int, seasons.split("-"))
+                parsed_seasons = list(range(start, end + 1))
+            except ValueError:
+                return jsonify({"error": "Seasons must be a list of positive integers"}), 400
+        else:
+            try:
+                parsed_seasons = [int(seasons.strip())]
+            except ValueError:
+                return jsonify({"error": "Seasons must be a list of positive integers"}), 400
+        if not isinstance(parsed_seasons, list):
+            return jsonify({"error": "Seasons must be a list for series"}), 400
+        for season in parsed_seasons:
+            season_folder = media_folder / f"Season {season}" if season != 0 else media_folder / "Specials"
+            try:
+                season_folder.mkdir()
+            except FileExistsError:
+                return jsonify({"error": f"Season {season} already exists"}), 409
+            except OSError as error:
+                return jsonify({"error": str(error)}), 500
+
+    return jsonify({
+        "message": "Media folder created successfully",
+        "folderPath": str(media_folder),
+    }), 201
+
+@app.route('/uploadMedia', methods=['POST'])
+def upload_media():
+    folder_path = request.form.get("folderPath")
+    files = request.files.getlist("files")
+    languages = request.form.getlist("languages")
+    media_type = request.form.get("mediaType")
+    if not folder_path or not files:
+        return jsonify({"error": "A media folder and at least one file are required"}), 400
+    if not media_type or not isinstance(media_type, (int, str)):
+        return jsonify({"error": "Media type is required"}), 400
+    media_type = int(media_type)
+    configured_media_root = Path(get_configured_media_folder("MoviesFolder", "Movies")) if media_type == MediaType.movie.value else Path(get_configured_media_folder("TVShowsFolder", "TV-Shows"))
+    media_folder = Path(folder_path)
+    if (
+        (media_folder.resolve().parent != configured_media_root.resolve() and media_type != MediaType.episode.value)
+        or (media_type == MediaType.episode.value and media_folder.resolve().parent.parent.parent != configured_media_root.resolve())
+        or not media_folder.is_dir()
+    ):
+        return jsonify({"error": "Upload folder must be an existing direct child of the media folder"}), 403
+
+    video_extensions = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm"}
+    subtitle_extensions = {".srt", ".sub", ".ass", ".ssa", ".vtt", ".idx"}
+    allowed_extensions = video_extensions | subtitle_extensions
+    named_files = [file for file in files if file.filename]
+    if not named_files:
+        return jsonify({"error": "At least one named file is required"}), 400
+    if any(Path(file.filename).suffix.lower() not in allowed_extensions for file in named_files):
+        return jsonify({"error": "Unsupported media or subtitle file extension"}), 400
+
+    video_files = [file for file in named_files if Path(file.filename).suffix.lower() in video_extensions]
+    if len(video_files) > 1:
+        return jsonify({"error": "Only one video file can be uploaded per movie"}), 400
+    subtitle_files = [file for file in named_files if Path(file.filename).suffix.lower() in subtitle_extensions]
+    if len(languages) != len(subtitle_files):
+        return jsonify({"error": "Select a language for every subtitle file"}), 400
+    if subtitle_files and not video_files:
+        return jsonify({"error": "A video file is required to name subtitle files"}), 400
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,16}", language) for language in languages):
+        return jsonify({"error": "Invalid subtitle language code"}), 400
+
+    generate_metadata_value = request.form.get("generateMetadataAfterUpload", "false").lower()
+    if generate_metadata_value not in ("true", "false"):
+        return jsonify({"error": "generateMetadataAfterUpload must be true or false"}), 400
+
+    prepared_files = []
+    subtitle_languages = iter(languages)
+    for file in named_files:
+        filename = secure_filename(file.filename)
+        if not filename:
+            return jsonify({"error": "A file has an invalid filename"}), 400
+        language = next(subtitle_languages) if Path(filename).suffix.lower() in subtitle_extensions else None
+        prepared_files.append((file, filename, language))
+
+    uploaded_files = []
+    try:
+        reserved_names = set()
+
+        def reserve_target(filename):
+            stem, extension = os.path.splitext(filename)
+            target_path = media_folder / filename
+            suffix = 1
+            while target_path.exists() or target_path.name.casefold() in reserved_names:
+                target_path = media_folder / f"{stem} ({suffix}){extension}"
+                suffix += 1
+            reserved_names.add(target_path.name.casefold())
+            return target_path
+
+        video_entry = next(
+            (entry for entry in prepared_files if Path(entry[1]).suffix.lower() in video_extensions),
+            None,
+        )
+        video_target = reserve_target(video_entry[1]) if video_entry else None
+        save_entries = []
+        if video_entry and video_target:
+            save_entries.append((video_entry[0], video_target))
+        for file, filename, language in prepared_files:
+            if language is None:
+                continue
+            subtitle_name = f"{video_target.stem}.{language}{Path(filename).suffix}"
+            save_entries.append((file, reserve_target(subtitle_name)))
+
+        for file, target_path in save_entries:
+            file.save(target_path)
+            uploaded_files.append(str(target_path))
+    except OSError as error:
+        return jsonify({"error": f"Failed to save uploaded files: {error}"}), 500
+
+    metadata_job_id = None
+    if generate_metadata_value == "true" and video_files:
+        metadata_job_id = uuid.uuid4().hex
+        _cleanup_media_metadata_jobs()
+        with media_metadata_jobs_lock:
+            media_metadata_jobs[metadata_job_id] = {
+                "status": "pending",
+                "updated_at": time(),
+            }
+        video_path = next(
+            path for path in uploaded_files
+            if Path(path).suffix.lower() in video_extensions
+        )
+        threading.Thread(
+            target=_generate_uploaded_media_metadata,
+            args=(metadata_job_id, video_path, media_type),
+            daemon=True,
+        ).start()
+    else:
+        threading.Thread(
+            target=_refresh_libraries_after_upload,
+            args=(uploaded_files[0],),
+            daemon=True,
+        ).start()
+
+    return jsonify({
+        "message": "Files uploaded successfully",
+        "files": [Path(path).name for path in uploaded_files],
+        "metadataJobId": metadata_job_id,
+    }), 201
+
+@app.route('/mediaMetadataStatus/<job_id>', methods=['GET'])
+def get_media_metadata_status(job_id):
+    _cleanup_media_metadata_jobs()
+    with media_metadata_jobs_lock:
+        job = media_metadata_jobs.get(job_id)
+        if not job:
+            return jsonify({"error": "Metadata job not found"}), 404
+        return jsonify({
+            "status": job["status"],
+            "error": job.get("error"),
+        }), 200
 
 @app.route('/refreshLibraries', methods=['POST'])
 def refresh_libraries(initiator='settings'):

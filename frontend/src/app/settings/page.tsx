@@ -73,8 +73,7 @@ export default function SettingsPage() {
           const res = await fetch(await API_URL + "/health", { signal: abortController.signal });
           clearTimeout(timeoutId);
           if (res.ok) {
-            toast.dismiss(toastmsg);
-            toast.success("API is ready.");
+            toast.success("API is ready.", { id: toastmsg });
             break;
           }
         } catch (error) {

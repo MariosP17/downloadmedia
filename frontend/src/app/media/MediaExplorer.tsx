@@ -11,6 +11,7 @@ import { API_URL } from "../Actions/ApiUrl";
 import MetadataWindow from "../components/MetadataWindow";
 import FileExplorerWindow from "./FileExplorerWindow";
 import SubsModal from "../components/SubsModal";
+import AddMediaModal from "./AddMediaModal";
 import Link from "next/link";
 const baseUrl = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -63,7 +64,8 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
     const [showMetadata, setShowMetadata] = useState(false);
     const [metadataItem, setMetadataItem] = useState<MediaItem | null>(null);
     const [openFileExplorer, setOpenFileExplorer] = useState<{ isOpen: boolean; folderPath: string | null }>({ isOpen: false, folderPath: null });
-     const [editSubtitlesModal, setEditSubtitlesModal] = useState<{open: boolean, item: MediaItem } | null>(null);
+    const [openAddMediaModal, setOpenAddMediaModal] = useState<{ isOpen: boolean; mediaType: MediaType | null; folderPath: string | null }>({ isOpen: false, mediaType: null, folderPath: null });
+    const [editSubtitlesModal, setEditSubtitlesModal] = useState<{open: boolean, item: MediaItem } | null>(null);
 
     const archivePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -114,7 +116,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
             const data = (await response.json()).items;
             setMoviesItems(data);
             if (setFiltered) {
-                setFilteredMoviesItems(data);
+                setFilteredMoviesItems(filterMediaItems(data, searchQuery));
             }
         } catch (error) {
             console.error("Error fetching movies items:", error);
@@ -135,7 +137,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
             const data = (await response.json()).items;
             setTVShowsItems(data);
             if (setFiltered) {
-                setFilteredTVShowsItems(data);
+                setFilteredTVShowsItems(filterMediaItems(data, searchQuery));
             }
         } catch (error) {
             console.error("Error fetching TV shows items:", error);
@@ -517,7 +519,13 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                 )}
                 </div>
                 <div id="movies-section" className="p-5 pb-2 rounded-lg bg-zinc-900">
-                    <h2 className="text-xl font-bold text-zinc-400 text-center mb-3">Movies</h2>
+                    <div className="flex items-center justify-between mb-3">
+                        <h2 className="text-xl font-bold text-zinc-400">Movies</h2>
+                        <button className="flex p-1 rounded-lg border border-zinc-700 cursor-pointer items-center hover:opacity-80 transition-opacity bg-zinc-800 text-zinc-300" onClick={() => setOpenAddMediaModal({ isOpen: true, mediaType: MediaType.movie, folderPath: MOVIES_FOLDER })}>
+                            <img src={`${baseUrl}/plus.svg`} alt="Upload" className="w-5 h-5" />
+                            Add Movie
+                        </button>
+                    </div>
                     <div className="grid grid-cols-3 lg:grid-cols-4 gap-4 pb-2 min-h-50 relative">
                         {!moviesLoading && filteredMoviesItems?.map((item) => (
                             <div
@@ -569,7 +577,13 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                 </div>
 
                 <div id="tvshows-section" className="p-5 pb-2 rounded-lg bg-zinc-900 mt-6">
-                    <h2 className="text-xl font-bold text-zinc-400 text-center mb-3">TV Shows</h2>
+                    <div className="flex items-center justify-between mb-3">
+                        <h2 className="text-xl font-bold text-zinc-400">TV Shows</h2>
+                        <button className="flex p-1 rounded-lg border border-zinc-700 cursor-pointer items-center hover:opacity-80 transition-opacity bg-zinc-800 text-zinc-300" onClick={() => setOpenAddMediaModal({ isOpen: true, mediaType: MediaType.series, folderPath: TVSHOWS_FOLDER })}>
+                            <img src={`${baseUrl}/plus.svg`} alt="Upload" className="w-5 h-5" />
+                            Add TV Show
+                        </button>
+                    </div>
                     <div className="grid grid-cols-3 lg:grid-cols-4 gap-4 pb-2 min-h-50 relative">
                         {!tvShowsLoading && filteredTVShowsItems?.map((item) => (
                             <div
@@ -657,7 +671,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                             <button onClick={() => handleCancelArchive()} className="px-3 py-1.5 bg-red-600 hover:bg-red-500 rounded-lg text-sm font-medium text-white transition-colors cursor-pointer">
                             Cancel
                             </button>
-                        )}
+                        )}  
                         {["cancelled", "failed"].includes(archiveJob.status) && (
                             <button onClick={() => setArchiveJob(null)} className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-sm font-medium text-white transition-colors cursor-pointer">
                             Close
@@ -759,6 +773,21 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                     }}
                     options={options}
                     config={config}
+                />
+            )}
+            {openAddMediaModal.isOpen && (
+                <AddMediaModal
+                    mediaType={openAddMediaModal.mediaType}
+                    folder={openAddMediaModal.folderPath}
+                    refreshParent={async () => {
+                        if (openAddMediaModal.mediaType === MediaType.movie) {
+                            await fetchMovieItems();
+                        } else if (openAddMediaModal.mediaType === MediaType.series) {
+                            await fetchTVShowsItems();
+                            
+                        }
+                    }}
+                    onClose={() => setOpenAddMediaModal({ isOpen: false, mediaType: null, folderPath: null })}
                 />
             )}
         </div>
