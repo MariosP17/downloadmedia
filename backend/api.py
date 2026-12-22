@@ -2774,6 +2774,7 @@ def replace_video_file():
                 )
             }), 500
         backup_path = None
+        fbdut.renameBasicMediaData(getDatabaseConfig(), str(original_path), str(target_path))
         return jsonify({"message": "Video file replaced successfully"}), 200
     except OSError as e:
         staging_cleanup_error = None
