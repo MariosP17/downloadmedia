@@ -722,7 +722,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
                     <Loader />
                 ) : (
                     <div className="flex flex-1 min-h-0 flex-col overflow-y-auto max-h-96 search-scrollbar">
-                        <div className="mt-4 flex flex-1 flex-col">
+                        <div className="mt-1 flex flex-1 flex-col">
                             <div className="relative flex flex-1 p-2">
                                 {innerLoading ? (
                                     <div className="h-30">
