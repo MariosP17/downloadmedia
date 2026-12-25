@@ -489,7 +489,7 @@ def checkForSubsAndDownload(filename, ttid):
     if has_subs is False:
         dirname = os.path.dirname(filename)
         base_name = os.path.splitext(os.path.basename(filename))[0]
-        subtitle_filename = os.path.join(dirname, base_name + "en.srt")
+        subtitle_filename = os.path.join(dirname, base_name + ".en.srt")
         if not os.path.exists(subtitle_filename):
             print(f"Subtitle file not found for {filename}. Attempting to download subtitles for ttid: {ttid}")
             try:
