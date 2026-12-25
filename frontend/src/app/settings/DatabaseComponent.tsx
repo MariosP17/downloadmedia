@@ -115,7 +115,7 @@ export default function DatabaseComponent() {
             <OptionType typeKey="database_host" value={DBConfig?.host || ""} type="<string>" onChange={(newValue) => setDBConfig((prev) => ({ ...prev, host: newValue }))} />
             <OptionType typeKey="database_port" value={DBConfig?.port || 5432} type="<number>" onChange={(newValue) => setDBConfig((prev) => ({ ...prev, port: newValue }))} />
             <OptionType typeKey="database_user" value={DBConfig?.user || ""} type="<string>" onChange={(newValue) => setDBConfig((prev) => ({ ...prev, user: newValue }))} />
-            <OptionType typeKey="database_password" value={DBConfig?.password || ""} type="<string>" onChange={(newValue) => setDBConfig((prev) => ({ ...prev, password: newValue }))} />
+            <OptionType typeKey="database_password" value={DBConfig?.password || ""} asPassword type="<string>" onChange={(newValue) => setDBConfig((prev) => ({ ...prev, password: newValue }))} />
             <OptionType typeKey="database_database" value={DBConfig?.database || ""} type="<string>" onChange={(newValue) => setDBConfig((prev) => ({ ...prev, database: newValue }))} />
             {DBConfig && <ConnectionStringBuilder dbConfig={DBConfig} />}
             <div className="flex justify-end">

@@ -5,9 +5,10 @@ import { createPortal } from "react-dom";
 import { toast } from "react-hot-toast";
 import FallbackImage  from "../components/fallbackimg";
 import Loader from "../loader";
-import { FileType, MediaItem, MediaType } from "../../../Props";
+import { FileType, MediaItem, MediaType,extractNameAndYearFromTitle, JellyfinConfig, PlexConfig } from "../../../Props";
 import ComponentLoader from "../componentLoader";
 import { API_URL } from "../Actions/ApiUrl";
+import { getJellyfinConfig, getPlexConfig } from "../Actions/MediaServersConfig";
 import MetadataWindow from "../components/MetadataWindow";
 import FileExplorerWindow from "./FileExplorerWindow";
 import SubsModal from "../components/SubsModal";
@@ -66,16 +67,64 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
     const [openFileExplorer, setOpenFileExplorer] = useState<{ isOpen: boolean; folderPath: string | null }>({ isOpen: false, folderPath: null });
     const [openAddMediaModal, setOpenAddMediaModal] = useState<{ isOpen: boolean; mediaType: MediaType | null; folderPath: string | null }>({ isOpen: false, mediaType: null, folderPath: null });
     const [editSubtitlesModal, setEditSubtitlesModal] = useState<{open: boolean, item: MediaItem } | null>(null);
+    const [JellyfinConfig, setJellyfinConfig] = useState<JellyfinConfig | null>(null);
+    const [PlexConfig, setPlexConfig] = useState<PlexConfig | null>(null);
+    const [isMediaServersOpen, setIsMediaServersOpen] = useState(false);
+    const [mediaServersPosition, setMediaServersPosition] = useState<{top: number; left: number} | null>(null);
 
     const archivePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement | null>(null);
+    const mediaServerRef = useRef<HTMLDivElement | null>(null);
+    const mediaServerSubmenuRef = useRef<HTMLDivElement | null>(null);
+    const mediaServersCloseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const clearMediaServersCloseTimeout = () => {
+        if (mediaServersCloseTimeoutRef.current) {
+            clearTimeout(mediaServersCloseTimeoutRef.current);
+            mediaServersCloseTimeoutRef.current = null;
+        }
+    };
+
+    const scheduleMediaServersClose = () => {
+        clearMediaServersCloseTimeout();
+        mediaServersCloseTimeoutRef.current = setTimeout(() => {
+            setIsMediaServersOpen(false);
+            setMediaServersPosition(null);
+            mediaServersCloseTimeoutRef.current = null;
+        }, 100);
+    };
 
     const MOVIES_FOLDER = config?.MoviesFolder;
     const TVSHOWS_FOLDER = config?.TVShowsFolder;
 
+    async function getAndSetMediaServerConfigs() {
+        setJellyfinConfig(await getJellyfinConfig());
+        setPlexConfig(await getPlexConfig());
+    }
+
     useEffect(() => {
         setMenuPortalTarget(document.body);
+        getAndSetMediaServerConfigs();
+    }, []);
+
+    useEffect(() => {
+        function handleOutsideClick(e : PointerEvent) {
+        if (
+            e.target instanceof Node &&
+            !mediaServerRef.current?.contains(e.target) &&
+            !mediaServerSubmenuRef.current?.contains(e.target)
+        ) {
+            clearMediaServersCloseTimeout();
+            setIsMediaServersOpen(false);
+            setMediaServersPosition(null);
+        }
+        }
+        document.addEventListener("pointerdown", handleOutsideClick);
+        return () => {
+            document.removeEventListener("pointerdown", handleOutsideClick);
+            clearMediaServersCloseTimeout();
+        };
     }, []);
 
     useLayoutEffect(() => {
@@ -352,19 +401,117 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
             return null;
         }
 
-  
 
-        return createPortal(
-            <div
-                ref={menuRef}
-                className="fixed z-50 bg-zinc-800 text-white rounded shadow-lg p-2 min-w-36 max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)] overflow-y-auto opacity-95"
-                style={{
-                    top: menuPosition?.top ?? activeMenu.y,
-                    left: menuPosition?.left ?? activeMenu.x,
-                    visibility: menuPosition ? "visible" : "hidden",
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-            >
+
+        const openMediaServers = (wrapper: HTMLDivElement) => {
+            clearMediaServersCloseTimeout();
+            const menuRect = menuRef.current?.getBoundingClientRect();
+            const wrapperRect = wrapper.getBoundingClientRect();
+            const submenuWidth = 176;
+            const preferredLeft = menuRect ? menuRect.right + 2 : wrapperRect.right + 2;
+            const left = preferredLeft + submenuWidth <= window.innerWidth - 8
+                ? preferredLeft
+                : Math.max(8, (menuRect?.left ?? wrapperRect.left) - submenuWidth - 4);
+            const top = Math.max(8, Math.min(wrapperRect.top, window.innerHeight - 96));
+            setMediaServersPosition({top, left});
+            setIsMediaServersOpen(true);
+        };
+
+        const handlePointerEnter = (e : React.PointerEvent<HTMLDivElement>) => {
+            if (e.pointerType !== "touch") {
+                openMediaServers(e.currentTarget);
+            }
+        };
+
+        const handlePointerLeave = (e : React.PointerEvent<HTMLDivElement>) => {
+            if (
+                e.pointerType !== "touch" &&
+                !(e.relatedTarget instanceof Node && mediaServerSubmenuRef.current?.contains(e.relatedTarget))
+            ) {
+                scheduleMediaServersClose();
+            }
+        };
+
+        const handleClick = (e : React.MouseEvent<HTMLButtonElement>) => {
+            if (window.matchMedia("(hover: none)").matches || e.detail === 0) {
+                if (isMediaServersOpen) {
+                    clearMediaServersCloseTimeout();
+                    setIsMediaServersOpen(false);
+                    setMediaServersPosition(null);
+                } else {
+                    openMediaServers(e.currentTarget.parentElement as HTMLDivElement);
+                }
+            }
+        };
+        
+        async function getJellyfinItemId(name: string, mediaType: MediaType, seriesName?: string, year?: number): Promise<string | null> {
+            try {
+            const apiUrl = await API_URL;
+            const includeType = mediaType === MediaType.movie ? "Movie" : mediaType === MediaType.episode ? "Episode" : "Series";
+            const response = await fetch(`${apiUrl}/getJellyfinMediaId?name=${encodeURIComponent(name)}&type=${encodeURIComponent(includeType)}${seriesName ? `&seriesName=${encodeURIComponent(seriesName)}` : ""}${year ? `&year=${year}` : ""}`);
+            if (!response.ok) {
+                const data = await response.json();
+                throw new Error(data.error || "Failed to fetch Jellyfin item ID");
+            }
+            const data = await response.json();
+            return data.media_id || null;
+            }
+            catch (error) {
+                console.error("Error fetching Jellyfin item ID:", error);
+                toast.error(`Failed to fetch Jellyfin item ID. ${error}`);
+                return null;
+            }
+        }
+
+        async function getPlexItemId(name: string, mediaType: MediaType, seriesName?: string, year?: number): Promise<string | null> {
+            try {
+            const apiUrl = await API_URL;
+            const response = await fetch(`${apiUrl}/getPlexMediaId?name=${encodeURIComponent(name)}&type=${mediaType}${seriesName ? `&seriesName=${encodeURIComponent(seriesName)}` : ""}${year ? `&year=${year}` : ""}`);
+            if (!response.ok) {
+                const data = await response.json();
+                throw new Error(data.error || "Failed to fetch Plex item ID");
+            }
+            const data = await response.json();
+            return data.media_id || null;
+            }
+            catch (error) {
+                console.error("Error fetching Plex item ID:", error);
+                toast.error(`Failed to fetch Plex item ID. ${error}`);
+                return null;
+            }
+        }
+
+        async function getPlexMachineIdentifier(): Promise<string | null> {
+            try {
+                const apiUrl = await API_URL;
+                const response = await fetch(`${apiUrl}/getPlexMachineIdentifier`);
+                if (!response.ok) {
+                    const data = await response.json();
+                    throw new Error(data.error || "Failed to fetch Plex machine identifier");
+                }
+
+                const data = await response.json();
+                return data.machineIdentifier || null;
+            } catch (error) {
+                console.error("Error fetching Plex machine identifier:", error);
+                toast.error(`Failed to fetch Plex machine identifier. ${error}`);
+                return null;
+            }
+        }
+        
+        return (
+            <>
+                {createPortal(
+                    <div
+                        ref={menuRef}
+                        className="fixed z-50 bg-zinc-800 text-white rounded shadow-lg p-2 min-w-36 max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)] overflow-y-auto opacity-95"
+                        style={{
+                            top: menuPosition?.top ?? activeMenu.y,
+                            left: menuPosition?.left ?? activeMenu.x,
+                            visibility: menuPosition ? "visible" : "hidden",
+                        }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                    >
                 <p className="text-sm font-medium truncate mb-1">
                     {activeMenu.item.title || activeMenu.item.itemname} <span className="text-xs text-zinc-400">({activeMenu.item.size})</span>
                 </p>
@@ -384,6 +531,22 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                     <img src={`${baseUrl}/edit.png`} alt="" className="inline w-4 h-4 mr-2" />
                     Rename
                 </button>
+                {(JellyfinConfig?.JELLYFIN_INSTALLED || PlexConfig?.PLEX_INSTALLED) && activeMenu.item.ttid && (
+                    <div ref={mediaServerRef}
+                        onPointerEnter={handlePointerEnter}
+                        onPointerLeave={handlePointerLeave}
+                        className="relative"
+                        >
+                    <button
+                        type="button"
+                        className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                        onClick={handleClick}
+                    >
+                        <img src={`${baseUrl}/OpenIn.svg`} alt="" className="inline w-4 h-4 mr-2" />
+                        Open in
+                    </button>
+                    </div>
+                )}
                 <button
                     type="button"
                     className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
@@ -410,6 +573,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                     <img src={`${baseUrl}/view.svg`} alt="" className="inline w-4 h-4 mr-2" />
                     View Files
                 </button>
+                {activeMenu.item.title && activeMenu.item.ttid && (
                 <Link href={`/${activeMenu.kind}/${activeMenu.item.ttid}/${encodeURIComponent(activeMenu.item.title)}`} passHref
                 className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
                 onClick={() => {setActiveMenu(null);}}
@@ -418,6 +582,7 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                     <img src={`${baseUrl}/link.svg`} alt="" className="inline w-4 h-4 mr-2" />
                     Go to {activeMenu.kind} page
                 </Link>
+                )}
                 <button
                     type="button"
                     className="block w-full text-red-400 flex items-center text-left text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
@@ -426,8 +591,106 @@ export default function MediaExplorer({ config, options }: MediaExplorerProps) {
                     <img src={`${baseUrl}/delete.png`} alt="" className="inline w-4 h-4 mr-2" />
                     Delete
                 </button>
-            </div>,
-            menuPortalTarget
+                    </div>,
+                    menuPortalTarget
+                )}
+                {isMediaServersOpen && mediaServersPosition && createPortal(
+                    <div
+                        ref={mediaServerSubmenuRef}
+                        className="fixed z-[60] w-44"
+                        style={{top: mediaServersPosition.top, left: mediaServersPosition.left}}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onPointerEnter={clearMediaServersCloseTimeout}
+                        onPointerLeave={(e) => {
+                            if (
+                                e.pointerType !== "touch" &&
+                                !(e.relatedTarget instanceof Node && mediaServerRef.current?.contains(e.relatedTarget))
+                            ) {
+                                scheduleMediaServersClose();
+                            }
+                        }}
+                    >
+                        <div className="flex w-full flex-col gap-1 rounded border border-zinc-700 bg-zinc-800 p-1 shadow-lg">
+                            {JellyfinConfig?.JELLYFIN_INSTALLED && (
+                            <button
+                                type="button"
+                                className="flex w-full items-center rounded px-2 py-1 text-left text-sm cursor-pointer hover:bg-zinc-700"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onClick={async (e) => {
+                                    e.stopPropagation();
+                                    const protocol = JellyfinConfig.JELLYFIN_HTTP_PROTOCOL || "http";
+                                    const port = JellyfinConfig.JELLYFIN_PORT || 8096;
+                                    const host = window.location.hostname;
+                                    if (!host) {
+                                        toast.error("Jellyfin URL is not configured");
+                                        return;
+                                    }
+                                    if (!activeMenu?.item.title || !activeMenu?.item.mediaType) {
+                                        toast.error("Jellyfin item ID is unavailable");
+                                        return;
+                                    }
+                                    const jellyfinUrl =JellyfinConfig.JELLYFIN_URL || `${protocol}://${host}:${port}`;
+                                    const {name, year} = extractNameAndYearFromTitle(activeMenu.item.itemname);
+                                    const itemId = await getJellyfinItemId(name, activeMenu.item.mediaType, activeMenu.item.episodeInfo?.seriesTitle,year);
+                                    if (!itemId) {
+                                        return;
+                                    }
+                                    const itemUrl = `${jellyfinUrl}/web/index.html#!/details?id=${itemId}`;
+                                    window.open(itemUrl, "_blank", "noopener,noreferrer");
+                                    setIsMediaServersOpen(false);
+                                    setMediaServersPosition(null);
+                                }}
+                            >
+                                 <img src={`${baseUrl}/jellyfin.png`} alt="" className="inline w-4 h-4 mr-2" />
+                                Jellyfin
+                            </button>
+                            )}
+                            {PlexConfig?.PLEX_INSTALLED && (
+                            <button
+                                type="button"
+                                className="flex w-full items-center rounded px-2 py-1 text-left text-sm cursor-pointer hover:bg-zinc-700"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onClick={async (e) => {
+                                    e.stopPropagation();
+                                    const protocol = PlexConfig.PLEX_HTTP_PROTOCOL || "http";
+                                    const port = PlexConfig.PLEX_PORT || 32469;
+                                    const host = window.location.hostname;
+                                    if (!host) {
+                                        toast.error("Plex URL is not configured");
+                                        return;
+                                    }
+                                    if (!activeMenu?.item.title || !activeMenu?.item.mediaType) {
+                                        toast.error("Plex item ID is unavailable");
+                                        return;
+                                    }
+                                    const plexUrl =PlexConfig.PLEX_URL || `${protocol}://${host}:${port}`;
+                                    const {name, year} = extractNameAndYearFromTitle(activeMenu.item.itemname);
+                                    const machineIdentifier = await getPlexMachineIdentifier();
+                                    if (!machineIdentifier) {
+                                        return;
+                                    } 
+                                    const itemId = await getPlexItemId(name, activeMenu.item.mediaType, activeMenu.item.episodeInfo?.seriesTitle,year);
+                                    if (!itemId) {
+                                        return;
+                                    }
+                                    const itemUrl = `${plexUrl}/web/index.html#!/server/${machineIdentifier}/details?key=%2Flibrary%2Fmetadata%2F${itemId}`;
+                                    window.open(itemUrl, "_blank", "noopener,noreferrer");
+                                    setIsMediaServersOpen(false);
+                                    setMediaServersPosition(null);
+                                }}
+                            >
+                                 <img src={`${baseUrl}/plex.png`} alt="" className="inline w-4 h-4 mr-2" />
+                                Plex
+                            </button>
+                            )}
+                        </div>
+                    </div>,
+                    menuPortalTarget
+                )}
+            </>
         );
     };
 

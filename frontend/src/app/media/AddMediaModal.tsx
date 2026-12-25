@@ -25,7 +25,7 @@ type AddMediaModalProps = {
 
 export default function AddMediaModal({ mediaType, folder, refreshParent, onClose }: AddMediaModalProps) {
     const [loading, setLoading] = useState<boolean>(false);
-    const [mediaData, setMediaData] = useState<{ name: string; year: number, seasons: string | null, episode: number, seasonFolder: string | null }>({ name: "", year: new Date().getFullYear(), seasons: null, episode: 0, seasonFolder: null });
+    const [mediaData, setMediaData] = useState<{ name: string; year: number, seasons: string | null, episode: number | null, seasonFolder: string | null }>({ name: "", year: new Date().getFullYear(), seasons: null, episode: null, seasonFolder: null });
     const [selectedFiles, setSelectedFiles] = useState<SelectedMediaFile[]>([]);
     const [languages, setLanguages] = useState<Language[]>([]);
     const [loadingLanguages, setLoadingLanguages] = useState(true);
@@ -129,7 +129,7 @@ export default function AddMediaModal({ mediaType, folder, refreshParent, onClos
         shouldGenerateMetadata: boolean,
         mediaType: MediaType = MediaType.movie
       ) => {
-        const toastId = toast.loading("Uploading movie files...");
+        const toastId = toast.loading("Uploading files... 0%");
         const formData = new FormData();
         files.forEach(({ file, language }) => {
             formData.append("files", file);
@@ -142,19 +142,40 @@ export default function AddMediaModal({ mediaType, folder, refreshParent, onClos
         formData.append("mediaType", mediaType.toString());
 
         try {
-            const response = await fetch(`${apiUrl}/uploadMedia`, {
-                method: "POST",
-                body: formData,
+            let lastReportedPercentage = 0;
+            const xhr = await new Promise<XMLHttpRequest>((resolve, reject) => {
+                const request = new XMLHttpRequest();
+                request.open("POST", `${apiUrl}/uploadMedia`);
+                request.responseType = "text";
+                request.upload.addEventListener("progress", (event) => {
+                    if (!event.lengthComputable) {
+                        return;
+                    }
+                    const percentage = Math.round((event.loaded / event.total) * 100);
+                    if (percentage !== lastReportedPercentage) {
+                        lastReportedPercentage = percentage;
+                        toast.loading(`Uploading files... ${percentage}%`, { id: toastId });
+                    }
+                });
+                request.addEventListener("load", () => resolve(request));
+                request.addEventListener("error", () => reject(new Error("Network error while uploading files")));
+                request.addEventListener("abort", () => reject(new Error("File upload was cancelled")));
+                request.send(formData);
             });
-            const result: { error?: string; metadataJobId?: string | null } = await response.json();
-            if (!response.ok) {
-                throw new Error(result.error || "Failed to upload movie files");
+            let result: { error?: string; metadataJobId?: string | null };
+            try {
+                result = JSON.parse(xhr.responseText);
+            } catch {
+                throw new Error("The server returned an invalid upload response");
+            }
+            if (xhr.status < 200 || xhr.status >= 300) {
+                throw new Error(result.error || "Failed to upload files");
             }
 
             try {
                 await refreshParent();
             } catch (error) {
-                console.error("Error refreshing movies after upload:", error);
+                console.error("Error refreshing items after upload:", error);
                 toast.error("Upload complete, but the list could not be refreshed");
             }
 
@@ -178,15 +199,15 @@ export default function AddMediaModal({ mediaType, folder, refreshParent, onClos
                 try {
                     await refreshParent();
                 } catch (error) {
-                    console.error("Error refreshing movies after metadata generation:", error);
+                    console.error("Error refreshing items after metadata generation:", error);
                     toast.error("Metadata generated, but the list could not be refreshed");
                 }
             } else {
-                toast.success("Movie files uploaded successfully", { id: toastId });
+                toast.success("Files uploaded successfully", { id: toastId });
             }
         } catch (error) {
-            console.error("Error uploading movie files:", error);
-            toast.error(error instanceof Error ? error.message : "Failed to upload movie files", { id: toastId });
+            console.error("Error uploading files:", error);
+            toast.error(error instanceof Error ? error.message : "Failed to upload files", { id: toastId });
         }
       };
 
@@ -273,8 +294,8 @@ export default function AddMediaModal({ mediaType, folder, refreshParent, onClos
             setLoading(false);
             return;
         }
-        if (mediaData.name.trim() === "" || (mediaData.episode || 0) < 1) {
-            toast.error("Please provide a valid name and episode for the episode.");
+        if ((mediaData.episode || 0) < 1) {
+            toast.error("Please provide a valid episode number for the episode.");
             setLoading(false);
             return;
         }
@@ -285,7 +306,7 @@ export default function AddMediaModal({ mediaType, folder, refreshParent, onClos
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    name: mediaData.name.trim(),
+                    name: folder?.split("/").slice(-2)[0],
                     year: mediaData.year,
                     mediaType: MediaType.episode,
                     episode: mediaData.episode,
@@ -604,19 +625,12 @@ export default function AddMediaModal({ mediaType, folder, refreshParent, onClos
                 <div onClick={(e) => e.stopPropagation()} className="bg-zinc-900 p-6 rounded-lg w-full max-w-md">
                     <h2 className="text-xl font-semibold mb-4 text-zinc-300">Add Episode</h2>
                     <label
-                        htmlFor="movieName"
-                        className="block mb-2 text-sm font-medium text-zinc-400"
-                    >
-                        Episode Name
-                    </label>
-                    <input id="movieName" value={mediaData.name} type="text" onChange={(e) => setMediaData({...mediaData, name: e.target.value})} className="w-full p-2 mb-4 rounded bg-zinc-800 text-white border border-zinc-700" />
-                    <label
                         htmlFor="movieYear"
                         className="block mb-2 text-sm font-medium text-zinc-400"
                     >
                         Episode Number
                     </label>
-                    <input id="movieYear" value={mediaData.episode} type="number" min={1} max={9999} onChange={(e) => setMediaData({...mediaData, episode: parseInt(e.target.value) || 0})} className="w-full p-2 mb-4 rounded bg-zinc-800 text-white border border-zinc-700" />
+                    <input id="movieYear" value={mediaData.episode || ""} type="number" min={1} max={9999} onChange={(e) => setMediaData({...mediaData, episode: parseInt(e.target.value) || 0})} className="w-full p-2 mb-4 rounded bg-zinc-800 text-white border border-zinc-700" />
                     {selectedFiles.length === 0 && (
                     <div>
                         <p className="mb-2 text-sm text-zinc-400">Optional: Upload a file</p>
@@ -743,7 +757,6 @@ export default function AddMediaModal({ mediaType, folder, refreshParent, onClos
                         </button>
                         <button
                             disabled={
-                                mediaData?.name.trim() === "" ||
                                 (mediaData?.episode || 0) < 1 ||
                                 loading ||
                                 selectedFiles.some(({ file, language }) =>

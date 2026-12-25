@@ -489,7 +489,7 @@ def checkForSubsAndDownload(filename, ttid):
     if has_subs is False:
         dirname = os.path.dirname(filename)
         base_name = os.path.splitext(os.path.basename(filename))[0]
-        subtitle_filename = os.path.join(dirname, base_name + ".srt")
+        subtitle_filename = os.path.join(dirname, base_name + "en.srt")
         if not os.path.exists(subtitle_filename):
             print(f"Subtitle file not found for {filename}. Attempting to download subtitles for ttid: {ttid}")
             try:
@@ -882,7 +882,7 @@ def extract_data_from_omdb(name, mediaType, seriesName = None):
         extname, year = extractNameAndYearFromName(seriesName)
         season, episode = extract_season_episode_from_name(name.split(" ")[0])
         if not extname and not year:
-            print(f"Could not extract name and year from {name}. Cannot query OMDB.")
+            print(f"Could not extract name and year from {seriesName}. Cannot query OMDB.")
             return None
         if not season or not episode:
             print(f"Could not extract season and episode from {name}. Cannot query OMDB.")
@@ -2497,6 +2497,29 @@ def extract_season_from_folder_name(folder_name):
         return int(lowered_name.replace("season ", "").strip())
     else: return 0  # Default to season 0 if not specified
 
+def parseSeasons(seasons):
+    if "," in seasons:
+        try:
+            parsed_seasons = [int(season.strip()) for season in seasons.split(",")]
+        except ValueError:
+            raise ValueError("Seasons must be a list of positive integers")
+    elif "-" in seasons:
+        try:
+            start, end = map(int, seasons.split("-"))
+            parsed_seasons = list(range(start, end + 1))
+        except ValueError:
+            raise ValueError("Seasons must be a list of positive integers")
+    else:
+        try:
+            parsed_seasons = [int(seasons.strip())]
+        except ValueError:
+           raise ValueError("Seasons must be a list of positive integers")
+    if not isinstance(parsed_seasons, list):
+        raise ValueError("Seasons must be a list of positive integers")
+    if any(season < 0 for season in parsed_seasons):
+        raise ValueError("Seasons must be a list of positive integers")
+    return parsed_seasons
+
 @app.route('/addMedia', methods=['POST'])
 def add_media():
     data = request.get_json(silent=True) or {}
@@ -2509,15 +2532,21 @@ def add_media():
     episode = data.get("episode")
     season_folder = data.get("seasonFolder")
 
-    if not isinstance(name, str) or not name.strip():
-        return jsonify({"error": "A media name is required"}), 400
+    parsed_seasons = []
     if not media_type or not isinstance(media_type, (int, str)):
         return jsonify({"error": "Media type is required"}), 400
     media_type = int(media_type)
+    if not isinstance(name, str) or not name.strip():
+        return jsonify({"error": f"{'A media name is required' if media_type != MediaType.episode.value else 'A media name is required for the episode'}"}), 400
     if (media_type == MediaType.movie.value or media_type == MediaType.series.value) and (isinstance(year_value, bool) or not isinstance(year_value, (int, str))):
         return jsonify({"error": "A valid movie year is required"}), 400
     if media_type == MediaType.series.value and not seasons:
         return jsonify({"error": "Seasons is required for series"}), 400
+    elif media_type == MediaType.series.value and seasons:
+        try:
+            parsed_seasons = parseSeasons(seasons)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
     if media_type == MediaType.episode.value and (not episode or not season_folder):
         return jsonify({"error": "Episode and season folder are required for episodes"}), 400
     if media_type == MediaType.episode.value:
@@ -2537,7 +2566,11 @@ def add_media():
             return jsonify({"error": "A valid movie year is required"}), 400
         if year < 1800 or year > datetime.now().year + 1:
             return jsonify({"error": "Movie year is out of range"}), 400
-
+    if media_type == MediaType.episode.value:
+        data = extract_data_from_omdb(f"S{str(extract_season_from_folder_name(season_folder)).zfill(2)}E{str(episode).zfill(2)} {name}", MediaType.episode,name)
+        name = data.get("Title")
+        if not name:
+            return jsonify({"error": "Could not extract episode title from OMDb"}), 400
     clean_name = name.strip()
     if (
         clean_name in (".", "..")
@@ -2568,24 +2601,6 @@ def add_media():
         return jsonify({"error": str(error)}), 500
 
     if media_type == MediaType.series.value:
-        if "," in seasons:
-            try:
-                parsed_seasons = [int(season.strip()) for season in seasons.split(",")]
-            except ValueError:
-                return jsonify({"error": "Seasons must be a list of positive integers"}), 400
-        elif "-" in seasons:
-            try:
-                start, end = map(int, seasons.split("-"))
-                parsed_seasons = list(range(start, end + 1))
-            except ValueError:
-                return jsonify({"error": "Seasons must be a list of positive integers"}), 400
-        else:
-            try:
-                parsed_seasons = [int(seasons.strip())]
-            except ValueError:
-                return jsonify({"error": "Seasons must be a list of positive integers"}), 400
-        if not isinstance(parsed_seasons, list):
-            return jsonify({"error": "Seasons must be a list for series"}), 400
         for season in parsed_seasons:
             season_folder = media_folder / f"Season {season}" if season != 0 else media_folder / "Specials"
             try:
@@ -2880,6 +2895,14 @@ def check_plex_endpoint():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+@app.route('/getPlexMachineIdentifier', methods=['GET'])
+def get_plex_machine_identifier_endpoint():
+    try:
+        machine_identifier = get_plex_machine_identifier()
+        return jsonify({"machineIdentifier": machine_identifier}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
 @app.route('/checkPlexApiKey', methods=['POST'])
 def check_plex_api_key_endpoint():
     try:
@@ -2962,10 +2985,26 @@ def get_jellyfin_media_id_endpoint():
         name = request.args.get('name')
         includeType = request.args.get('type', 'movie')  # Default to 'movie' if not provided
         seriesName = request.args.get('seriesName')  # Optional parameter for series name
+        year = request.args.get('year')  # Optional parameter for year
         if not name or not includeType:
             return jsonify({"error": "Name and includeType are required"}), 400
 
-        media_id = get_jellyfin_media_id(name, includeType, seriesName)
+        media_id = get_jellyfin_media_id(name, includeType, seriesName, year)
+        return jsonify({"media_id": media_id}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/getPlexMediaId', methods=['GET'])
+def get_plex_media_id_endpoint():
+    try:
+        name = request.args.get('name')
+        media_type = request.args.get('type', MediaType.movie.value)  # Default to 'movie' if not provided
+        seriesName = request.args.get('seriesName')  # Optional parameter for series name
+        year = request.args.get('year')  # Optional parameter for year
+        if not name or not media_type:
+            return jsonify({"error": "Name and type are required"}), 400
+
+        media_id = get_plex_media_id(name, media_type, seriesName, year)
         return jsonify({"media_id": media_id}), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500

@@ -219,3 +219,23 @@ export type DatabaseConfig = {
     password?: string;
     database?: string;
 };
+
+export function extractNameAndYearFromTitle(title?: string): { name: string; year?: number } {
+    if (!title) {
+        return { name: "" };
+    }
+    const regex = /(.*?)(?:\s*\((\d{4})\))?$/;
+    const match = title.match(regex);
+    if (match) {
+        const name = match[1].trim();
+        const year = match[2] ? parseInt(match[2], 10) : undefined;
+        return { name, year };
+    }
+    return { name: title };
+}
+
+export interface JellyfinConfig
+    { JELLYFIN_SELECTION: string | null; JELLYFIN_URL: string | null; JELLYFIN_PORT: number | null; JELLYFIN_INSTALLED: boolean; JELLYFIN_HTTP_PROTOCOL: string | null }
+
+    export interface PlexConfig 
+    {PLEX_SELECTION: string | null; PLEX_URL: string | null; PLEX_PORT: number | null; PLEX_INSTALLED: boolean; PLEX_HTTP_PROTOCOL: string | null}

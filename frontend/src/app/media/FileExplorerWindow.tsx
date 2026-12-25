@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useState, useRef} from "react";
 import { createPortal } from "react-dom";
 import { API_URL } from "../Actions/ApiUrl";
 import { toast } from "react-hot-toast";
-import { FileType, getMediaType, isSubtitleExtension,isVideoExtension, records, applyBreak, MediaItem, getLinkFromItem, MediaType } from "../../../Props";
+import { FileType, getMediaType, isSubtitleExtension,isVideoExtension, records, applyBreak, MediaItem, getLinkFromItem, MediaType, JellyfinConfig, PlexConfig, extractNameAndYearFromTitle } from "../../../Props";
+import { getJellyfinConfig, getPlexConfig } from "../Actions/MediaServersConfig";
 import Link from "next/link";
 import MetadataWindow from "../components/MetadataWindow";
 import FallbackImage from "../components/fallbackimg";
@@ -57,6 +58,10 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
     const [openAddMediaModal, setOpenAddMediaModal] = useState<{ isOpen: boolean; folderPath: string | null }>({ isOpen: false, folderPath: null });
     const [unlinkMetadataModal, setUnlinkMetadataModal] = useState<{open: boolean, fullpath: string } | null>(null);
     const [replaceVideoModal, setReplaceVideoModal] = useState<{open: boolean, fullPath: string } | null>(null);
+    const [JellyfinConfig, setJellyfinConfig] = useState<JellyfinConfig | null>(null);
+    const [PlexConfig, setPlexConfig] = useState<PlexConfig | null>(null);
+    const [isMediaServersOpen, setIsMediaServersOpen] = useState(false);
+    const [mediaServersPosition, setMediaServersPosition] = useState<{top: number; left: number} | null>(null);
 
     const [breadcrumbs, setBreadcrumbs] = useState<string[]>([]);
     const [pathsItemsDict, setPathsItemsDict] = useState<Map<string, MediaItem>>(new Map());
@@ -76,6 +81,14 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
 
         const menuRef = useRef<HTMLDivElement>(null);
         const archivePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+        const mediaServerRef = useRef<HTMLDivElement | null>(null);
+        const mediaServerSubmenuRef = useRef<HTMLDivElement | null>(null);
+        const mediaServersCloseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    async function getAndSetMediaServerConfigs() {
+        setJellyfinConfig(await getJellyfinConfig());
+        setPlexConfig(await getPlexConfig());
+    }
 
     useEffect(() => {
         const topbar = document.getElementById("top-bar");
@@ -85,6 +98,7 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
         if (document.body) document.body.style.overflow = "hidden";
         fetchFiles();
         setMenuPortalTarget(document.body);
+        getAndSetMediaServerConfigs();
         return () => {
             if (topbar && topbarVisibility !== null) topbar.style.visibility = topbarVisibility;
             if (document.body) document.body.style.overflow = documentoverflow;
@@ -147,6 +161,63 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
             setMenuPosition({ left, top });
         }, [activeMenu, menuPortalTarget]);
     
+    const clearMediaServersCloseTimeout = () => {
+        if (mediaServersCloseTimeoutRef.current) {
+            clearTimeout(mediaServersCloseTimeoutRef.current);
+            mediaServersCloseTimeoutRef.current = null;
+        }
+    };
+
+    const scheduleMediaServersClose = () => {
+        clearMediaServersCloseTimeout();
+        mediaServersCloseTimeoutRef.current = setTimeout(() => {
+            setIsMediaServersOpen(false);
+            setMediaServersPosition(null);
+            mediaServersCloseTimeoutRef.current = null;
+        }, 100);
+    };
+
+    const openMediaServers = (wrapper: HTMLDivElement) => {
+        clearMediaServersCloseTimeout();
+        const menuRect = menuRef.current?.getBoundingClientRect();
+        const wrapperRect = wrapper.getBoundingClientRect();
+        const submenuWidth = 176;
+        const preferredLeft = menuRect ? menuRect.right + 2 : wrapperRect.right + 2;
+        const left = preferredLeft + submenuWidth <= window.innerWidth - 8
+            ? preferredLeft
+            : Math.max(8, (menuRect?.left ?? wrapperRect.left) - submenuWidth - 4);
+        const top = Math.max(8, Math.min(wrapperRect.top, window.innerHeight - 96));
+        setMediaServersPosition({top, left});
+        setIsMediaServersOpen(true);
+    };
+
+    const handlePointerEnter = (e : React.PointerEvent<HTMLDivElement>) => {
+        if (e.pointerType !== "touch") {
+            openMediaServers(e.currentTarget);
+        }
+    };
+
+    const handlePointerLeave = (e : React.PointerEvent<HTMLDivElement>) => {
+        if (
+            e.pointerType !== "touch" &&
+            !(e.relatedTarget instanceof Node && mediaServerSubmenuRef.current?.contains(e.relatedTarget))
+        ) {
+            scheduleMediaServersClose();
+        }
+    };
+
+    const handleClick = (e : React.MouseEvent<HTMLButtonElement>) => {
+        if (window.matchMedia("(hover: none)").matches || e.detail === 0) {
+            if (isMediaServersOpen) {
+                clearMediaServersCloseTimeout();
+                setIsMediaServersOpen(false);
+                setMediaServersPosition(null);
+            } else {
+                openMediaServers(e.currentTarget.parentElement as HTMLDivElement);
+            }
+        }
+    };
+
     const getItemWithData = async (path: string, showError: boolean = true): Promise<MediaItem | null> => {
             try{
                 const response = await fetch(`${await API_URL}/getItemWithData?path=${encodeURIComponent(path)}`);
@@ -284,6 +355,61 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
         }
     };
 
+    async function getJellyfinItemId(name: string, mediaType: MediaType, seriesName?: string, year?: number): Promise<string | null> {
+        try {
+        const apiUrl = await API_URL;
+        const includeType = mediaType === MediaType.movie ? "Movie" : mediaType === MediaType.episode ? "Episode" : "Series";
+        const response = await fetch(`${apiUrl}/getJellyfinMediaId?name=${encodeURIComponent(name)}&type=${encodeURIComponent(includeType)}${seriesName ? `&seriesName=${encodeURIComponent(seriesName)}` : ""}${year ? `&year=${year}` : ""}`);
+        if (!response.ok) {
+            const data = await response.json();
+            throw new Error(data.error || "Failed to fetch Jellyfin item ID");
+        }
+        const data = await response.json();
+        return data.media_id || null;
+        }
+        catch (error) {
+            console.error("Error fetching Jellyfin item ID:", error);
+            toast.error(`Failed to fetch Jellyfin item ID. ${error}`);
+            return null;
+        }
+    }
+
+    async function getPlexItemId(name: string, mediaType: MediaType, seriesName?: string, year?: number): Promise<string | null> {
+        try {
+        const apiUrl = await API_URL;
+        const response = await fetch(`${apiUrl}/getPlexMediaId?name=${encodeURIComponent(name)}&type=${mediaType}${seriesName ? `&seriesName=${encodeURIComponent(seriesName)}` : ""}${year ? `&year=${year}` : ""}`);
+        if (!response.ok) {
+            const data = await response.json();
+            throw new Error(data.error || "Failed to fetch Plex item ID");
+        }
+        const data = await response.json();
+        return data.media_id || null;
+        }
+        catch (error) {
+            console.error("Error fetching Plex item ID:", error);
+            toast.error(`Failed to fetch Plex item ID. ${error}`);
+            return null;
+        }
+    }
+
+    async function getPlexMachineIdentifier(): Promise<string | null> {
+        try {
+            const apiUrl = await API_URL;
+            const response = await fetch(`${apiUrl}/getPlexMachineIdentifier`);
+            if (!response.ok) {
+                const data = await response.json();
+                throw new Error(data.error || "Failed to fetch Plex machine identifier");
+            }
+
+            const data = await response.json();
+            return data.machineIdentifier || null;
+        } catch (error) {
+            console.error("Error fetching Plex machine identifier:", error);
+            toast.error(`Failed to fetch Plex machine identifier. ${error}`);
+            return null;
+        }
+    }
+
     const renderActiveMenu = (item: MediaItem, kind: "season" | "item" | "episode") => {
         const itemKey = item.ttid || item.itemname;
         if (
@@ -294,148 +420,264 @@ export default function FileExplorerWindow({ folderPath, options,config, onClose
         ) {
             return null;
         }
-  
+        
 
-        return createPortal(
-            <div
-                ref={menuRef}
-                className="fixed z-50 bg-zinc-800 text-white rounded shadow-lg p-2 min-w-36 max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)] overflow-y-auto opacity-95"
-                style={{
-                    top: menuPosition?.top ?? activeMenu.y,
-                    left: menuPosition?.left ?? activeMenu.x,
-                    visibility: menuPosition ? "visible" : "hidden",
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-            >
-                <div className="flex items-center text-sm px-1 font-medium truncate mb-1 justify-between">
-                    <span className="flex-shrink-0 max-w-25 truncate">
-                        {activeMenu.item.title || activeMenu.item.itemname}
-                    </span>
-                    <span className="text-xs text-zinc-400">&nbsp;({activeMenu.item.size})</span>
-                </div>
-                <button
-                    type="button"
-                    className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={(e) => {e.preventDefault(); handleDownload(e, activeMenu.item); setActiveMenu(null);}}
+        return(
+            <>
+             {createPortal(
+                <div
+                    ref={menuRef}
+                    className="fixed z-50 bg-zinc-800 text-white rounded shadow-lg p-2 min-w-36 max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)] overflow-y-auto opacity-95"
+                    style={{
+                        top: menuPosition?.top ?? activeMenu.y,
+                        left: menuPosition?.left ?? activeMenu.x,
+                        visibility: menuPosition ? "visible" : "hidden",
+                    }}
+                    onMouseDown={(e) => e.stopPropagation()}
                 >
-                    <img src={`${baseUrl}/download.png`} alt="" className="inline w-4 h-4 mr-2" />
-                    Download
-                </button>
-                {item.type == FileType.file && isVideoExtension(item.itemname) && !item.ttid && (
-                <button
-                  onClick={(e) => {
-                    e.preventDefault();
-                    tryGenerateMetadata(activeMenu.item);
-                    setActiveMenu(null)
-                  }}
-                  className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                >
-                  <img src={ `${baseUrl}/link2.svg` } alt="Generate Metadata" className="inline w-4 h-4 mr-2" />
-                  Generate Metadata
-                </button>
-                )}
-                {item.type == FileType.file && isVideoExtension(item.itemname) && (
-                    <div>
-                    {!replacingVideo && (
-                        <button
-                        onClick={(e) => {
-                            e.preventDefault();
-                            setVideoPlayer({open: true, item: activeMenu.item});
-                            setActiveMenu(null)
-                        }}
+                    <div className="flex items-center text-sm px-1 font-medium truncate mb-1 justify-between">
+                        <span className="flex-shrink-0 max-w-25 truncate">
+                            {activeMenu.item.title || activeMenu.item.itemname}
+                        </span>
+                        <span className="text-xs text-zinc-400">&nbsp;({activeMenu.item.size})</span>
+                    </div>
+                    <button
+                        type="button"
                         className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                        >
-                        <img src={ `${baseUrl}/play.svg` } alt="Play Video" className="inline w-4 h-4 mr-2" />
-                        Play Video
-                        </button>
-                    )}
+                        onClick={(e) => {e.preventDefault(); handleDownload(e, activeMenu.item); setActiveMenu(null);}}
+                    >
+                        <img src={`${baseUrl}/download.png`} alt="" className="inline w-4 h-4 mr-2" />
+                        Download
+                    </button>
+                    {item.type == FileType.file && isVideoExtension(item.itemname) && !item.ttid && (
                     <button
                     onClick={(e) => {
                         e.preventDefault();
-                        setReplaceVideoModal({open: true, fullPath: activeMenu.item.fullpath});
+                        tryGenerateMetadata(activeMenu.item);
                         setActiveMenu(null)
                     }}
                     className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
                     >
-                    <img src={ `${baseUrl}/replaceVideo.svg` } alt="Replace Video" className="inline w-4 h-4 mr-2" />
-                    Replace
+                    <img src={ `${baseUrl}/link2.svg` } alt="Generate Metadata" className="inline w-4 h-4 mr-2" />
+                    Generate Metadata
                     </button>
-                </div>
-                )}
-                <button
-                    type="button"
-                    className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={(e) => {e.preventDefault(); setRenamingItem(activeMenu.item); setOldItemName(activeMenu.item.itemname); setRenameModalOpen(true); setActiveMenu(null);}}
-                >
-                    <img src={`${baseUrl}/edit.png`} alt="" className="inline w-4 h-4 mr-2" />
-                    Rename
-                </button>
-                {item.type === FileType.folder && (
-                <button
-                    type="button"
-                    className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={(e) => {e.preventDefault(); setMetadataItem(activeMenu.item); setShowMetadata(true); setActiveMenu(null);}}
-                >
-                    <img src={`${baseUrl}/metadata.svg`} alt="" className="inline w-4 h-4 mr-2" />
-                    Folder Metadata
-                </button>
-                )}
-                {item.type === FileType.file && (
-                    isSubtitleExtension(activeMenu.item.itemname) && (
-                        <button
-                            type="button"
+                    )}
+                    {item.type == FileType.file && isVideoExtension(item.itemname) && (
+                        <div>
+                        {!replacingVideo && (
+                            <button
+                            onClick={(e) => {
+                                e.preventDefault();
+                                setVideoPlayer({open: true, item: activeMenu.item});
+                                setActiveMenu(null)
+                            }}
                             className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                            onClick={(e) => {e.preventDefault(); setEditSubtitleModal({open: true, item: activeMenu.item}); setActiveMenu(null);}}
+                            >
+                            <img src={ `${baseUrl}/play.svg` } alt="Play Video" className="inline w-4 h-4 mr-2" />
+                            Play Video
+                            </button>
+                        )}
+                        <button
+                        onClick={(e) => {
+                            e.preventDefault();
+                            setReplaceVideoModal({open: true, fullPath: activeMenu.item.fullpath});
+                            setActiveMenu(null)
+                        }}
+                        className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
                         >
-                            <img src={`${baseUrl}/text.svg`} alt="" className="inline w-4 h-4 mr-2" />
-                            Edit
+                        <img src={ `${baseUrl}/replaceVideo.svg` } alt="Replace Video" className="inline w-4 h-4 mr-2" />
+                        Replace
                         </button>
-                    )
-                )}
-                {(kind == "episode" || (kind === "item" && isVideoExtension(item.itemname))) && (
+                    </div>
+                    )}
                     <button
                         type="button"
                         className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                        onClick={(e) => {e.preventDefault(); setEditSubtitlesModal({open: true, item: activeMenu.item}); setActiveMenu(null);}}
+                        onClick={(e) => {e.preventDefault(); setRenamingItem(activeMenu.item); setOldItemName(activeMenu.item.itemname); setRenameModalOpen(true); setActiveMenu(null);}}
                     >
-                        <img src={`${baseUrl}/subs.svg`} alt="" className="inline w-4 h-4 mr-2" />
-                        Edit Subtitles
+                        <img src={`${baseUrl}/edit.png`} alt="" className="inline w-4 h-4 mr-2" />
+                        Rename
                     </button>
-                )}
-                {(activeMenu.item.type == FileType.folder || (activeMenu.item.type == FileType.file && isVideoExtension(activeMenu.item.itemname))) && activeMenu.item.ttid && (
-                    <Link href={getLinkFromItem(activeMenu.item) || "#"} passHref
-                    className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={() => {setActiveMenu(null);}}
-                >
-                    
-                    <img src={`${baseUrl}/link.svg`} alt="" className="inline w-4 h-4 mr-2" />
-                    Go to {kind === "item" ? activeMenu.item.episodeInfo ? "episode" : "movie" : kind} page
-                </Link>  
-                )}
-                {item.type == FileType.file && isVideoExtension(item.itemname) && item.ttid && (
-                <button
-                    onClick={(e) => {
-                    e.preventDefault();
-                    setUnlinkMetadataModal({open: true, fullpath: activeMenu.item.fullpath});
-                    setActiveMenu(null)
+                    {(JellyfinConfig?.JELLYFIN_INSTALLED || PlexConfig?.PLEX_INSTALLED) &&(activeMenu.item.mediaType === MediaType.movie || activeMenu.item.mediaType === MediaType.episode) && activeMenu.item.type === FileType.folder && activeMenu.item.ttid && (
+                        <div ref={mediaServerRef}
+                            onPointerEnter={handlePointerEnter}
+                            onPointerLeave={handlePointerLeave}
+                            className="relative"
+                            >
+                        <button
+                            type="button"
+                            className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                            onClick={handleClick}
+                        >
+                            <img src={`${baseUrl}/OpenIn.svg`} alt="" className="inline w-4 h-4 mr-2" />
+                            Open in
+                        </button>
+                        </div>
+                    )}
+                    {item.type === FileType.folder && (
+                    <button
+                        type="button"
+                        className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                        onClick={(e) => {e.preventDefault(); setMetadataItem(activeMenu.item); setShowMetadata(true); setActiveMenu(null);}}
+                    >
+                        <img src={`${baseUrl}/metadata.svg`} alt="" className="inline w-4 h-4 mr-2" />
+                        Folder Metadata
+                    </button>
+                    )}
+                    {item.type === FileType.file && (
+                        isSubtitleExtension(activeMenu.item.itemname) && (
+                            <button
+                                type="button"
+                                className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                                onClick={(e) => {e.preventDefault(); setEditSubtitleModal({open: true, item: activeMenu.item}); setActiveMenu(null);}}
+                            >
+                                <img src={`${baseUrl}/text.svg`} alt="" className="inline w-4 h-4 mr-2" />
+                                Edit
+                            </button>
+                        )
+                    )}
+                    {(kind == "episode" || (kind === "item" && isVideoExtension(item.itemname))) && (
+                        <button
+                            type="button"
+                            className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                            onClick={(e) => {e.preventDefault(); setEditSubtitlesModal({open: true, item: activeMenu.item}); setActiveMenu(null);}}
+                        >
+                            <img src={`${baseUrl}/subs.svg`} alt="" className="inline w-4 h-4 mr-2" />
+                            Edit Subtitles
+                        </button>
+                    )}
+                    {(activeMenu.item.type == FileType.folder || (activeMenu.item.type == FileType.file && isVideoExtension(activeMenu.item.itemname))) && activeMenu.item.ttid && (
+                        <Link href={getLinkFromItem(activeMenu.item) || "#"} passHref
+                        className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                        onClick={() => {setActiveMenu(null);}}
+                    >
+                        
+                        <img src={`${baseUrl}/link.svg`} alt="" className="inline w-4 h-4 mr-2" />
+                        Go to {kind === "item" ? activeMenu.item.episodeInfo ? "episode" : "movie" : kind} page
+                    </Link>  
+                    )}
+                    {item.type == FileType.file && isVideoExtension(item.itemname) && item.ttid && (
+                    <button
+                        onClick={(e) => {
+                        e.preventDefault();
+                        setUnlinkMetadataModal({open: true, fullpath: activeMenu.item.fullpath});
+                        setActiveMenu(null)
+                        }}
+                        className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                    >
+                        <img src={ `${baseUrl}/unlink.svg` } alt="Generate Metadata" className="inline w-4 h-4 mr-2" />
+                        Unlink Metadata
+                    </button>
+                    )}
+                    <button
+                        type="button"
+                        className="block w-full text-left flex items-center text-red-400 text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
+                        onClick={(e) => {e.preventDefault(); setDeletingItem(activeMenu.item); setDeleteModalOpen(true); setActiveMenu(null);}}
+                    >
+                        <img src={`${baseUrl}/delete.png`} alt="" className="inline w-4 h-4 mr-2" />
+                        Delete
+                    </button>
+                </div>,
+                menuPortalTarget
+            )}
+            {isMediaServersOpen && mediaServersPosition && createPortal(
+                <div
+                    ref={mediaServerSubmenuRef}
+                    className="fixed z-[60] w-44"
+                    style={{top: mediaServersPosition.top, left: mediaServersPosition.left}}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onPointerEnter={clearMediaServersCloseTimeout}
+                    onPointerLeave={(e) => {
+                        if (
+                            e.pointerType !== "touch" &&
+                            !(e.relatedTarget instanceof Node && mediaServerRef.current?.contains(e.relatedTarget))
+                        ) {
+                            scheduleMediaServersClose();
+                        }
                     }}
-                    className="block w-full text-left flex items-center text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
                 >
-                    <img src={ `${baseUrl}/unlink.svg` } alt="Generate Metadata" className="inline w-4 h-4 mr-2" />
-                    Unlink Metadata
-                </button>
-                )}
-                <button
-                    type="button"
-                    className="block w-full text-left flex items-center text-red-400 text-sm px-2 py-1 rounded hover:bg-zinc-700 cursor-pointer"
-                    onClick={(e) => {e.preventDefault(); setDeletingItem(activeMenu.item); setDeleteModalOpen(true); setActiveMenu(null);}}
-                >
-                    <img src={`${baseUrl}/delete.png`} alt="" className="inline w-4 h-4 mr-2" />
-                    Delete
-                </button>
-            </div>,
-            menuPortalTarget
-        );
+                    <div className="flex w-full flex-col gap-1 rounded border border-zinc-700 bg-zinc-800 p-1 shadow-lg">
+                        {JellyfinConfig?.JELLYFIN_INSTALLED && (
+                        <button
+                            type="button"
+                            className="flex w-full items-center rounded px-2 py-1 text-left text-sm cursor-pointer hover:bg-zinc-700"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={async (e) => {
+                                e.stopPropagation();
+                                const protocol = JellyfinConfig.JELLYFIN_HTTP_PROTOCOL || "http";
+                                const port = JellyfinConfig.JELLYFIN_PORT || 8096;
+                                const host = window.location.hostname;
+                                if (!host) {
+                                    toast.error("Jellyfin URL is not configured");
+                                    return;
+                                }
+                                if (!activeMenu?.item.title || !activeMenu?.item.mediaType || !activeMenu.item.episodeInfo?.seriesTitle) {
+                                    toast.error("Jellyfin item ID is unavailable");
+                                    return;
+                                }
+                                const jellyfinUrl =JellyfinConfig.JELLYFIN_URL || `${protocol}://${host}:${port}`;
+                                const {name, year} = extractNameAndYearFromTitle(activeMenu.item.fullpath.replace(config?.MoviesFolder || "", "").replace(config?.TVShowsFolder || "", "").split("/").filter(Boolean)[0]);
+                                const itemId = await getJellyfinItemId(activeMenu.item.title, activeMenu.item.mediaType, activeMenu.item.episodeInfo.seriesTitle,year);
+                                if (!itemId) {
+                                    return;
+                                }
+                                const itemUrl = `${jellyfinUrl}/web/index.html#!/details?id=${itemId}`;
+                                window.open(itemUrl, "_blank", "noopener,noreferrer");
+                                setIsMediaServersOpen(false);
+                                setMediaServersPosition(null);
+                            }}
+                        >
+                                <img src={`${baseUrl}/jellyfin.png`} alt="" className="inline w-4 h-4 mr-2" />
+                            Jellyfin
+                        </button>
+                        )}
+                        {PlexConfig?.PLEX_INSTALLED && (
+                        <button
+                            type="button"
+                            className="flex w-full items-center rounded px-2 py-1 text-left text-sm cursor-pointer hover:bg-zinc-700"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={async (e) => {
+                                e.stopPropagation();
+                                const protocol = PlexConfig.PLEX_HTTP_PROTOCOL || "http";
+                                const port = PlexConfig.PLEX_PORT || 32469;
+                                const host = window.location.hostname;
+                                if (!host) {
+                                    toast.error("Plex URL is not configured");
+                                    return;
+                                }
+                                if (!activeMenu?.item.title || !activeMenu?.item.mediaType || !activeMenu.item.episodeInfo?.seriesTitle) {
+                                    toast.error("Plex item ID is unavailable");
+                                    return;
+                                }
+                                const plexUrl =PlexConfig.PLEX_URL || `${protocol}://${host}:${port}`;
+                                const {name, year} = extractNameAndYearFromTitle(activeMenu.item.fullpath.replace(config?.MoviesFolder || "", "").replace(config?.TVShowsFolder || "", "").split("/").filter(Boolean)[0]);
+                                const machineIdentifier = await getPlexMachineIdentifier();
+                                if (!machineIdentifier) {
+                                    return;
+                                } 
+                                const itemId = await getPlexItemId(activeMenu.item.title, activeMenu.item.mediaType, activeMenu.item.episodeInfo.seriesTitle,year);
+                                if (!itemId) {
+                                    return;
+                                }
+                                const itemUrl = `${plexUrl}/web/index.html#!/server/${machineIdentifier}/details?key=%2Flibrary%2Fmetadata%2F${itemId}`;
+                                window.open(itemUrl, "_blank", "noopener,noreferrer");
+                                setIsMediaServersOpen(false);
+                                setMediaServersPosition(null);
+                            }}
+                        >
+                                <img src={`${baseUrl}/plex.png`} alt="" className="inline w-4 h-4 mr-2" />
+                            Plex
+                        </button>
+                        )}
+                    </div>
+                </div>,
+                menuPortalTarget
+            )}
+            </>
+        )
     };
 
     const openMenuAtRightClick = (

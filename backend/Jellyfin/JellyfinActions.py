@@ -260,7 +260,7 @@ def delete_jellyfin_user(user_id):
                 error_message = response.text or "No response text"
             raise Exception(f"Failed to add Jellyfin user. Status code: {response.status_code}, Response: {error_message}")
 
-def get_jellyfin_media_id(name, includeType, seriesName=None):
+def get_jellyfin_media_id(name, includeType, seriesName=None, year=None):
     baseUrl = getJellyfinUrl()
     if not baseUrl:
         raise Exception("Jellyfin URL is not configured.")
@@ -269,19 +269,31 @@ def get_jellyfin_media_id(name, includeType, seriesName=None):
     _load_dotenv(override=True)  # Load environment variables from .env file
     _refresh_all_environment_variables()  # Refresh the global variables with the latest values
 
-    url = f"{baseUrl}/Items?searchTerm={name}&IncludeItemTypes={includeType}&Recursive=true"
+    url = f"{baseUrl}/Items?searchTerm={name}&IncludeItemTypes={includeType}{f'&Years={year}' if (year and includeType != "Episode") else ''}&Recursive=true"
     headers = {
         "Authorization": f"MediaBrowser Token={JELLYFIN_API_KEY}",
         "Content-Type": "application/json"
     }
     response = _requests.get(url, headers=headers)
-    
+    retries = 0
     if response.status_code == 200:
         items = list(filter((lambda item: item.get("SeriesName", "").lower() == seriesName.lower() if (includeType == "Episode" and seriesName) else True),response.json().get("Items", [])))
+        if year and includeType != "Episode":  # Only retry if year is provided and type is Episode
+            while len(items) == 0 and retries < 2:
+                retries += 1
+                print(f"No items found for year {year if retries == 1 else int(year) - 1}. Retrying with {'previous year...' if retries == 1 else 'next year...'}")
+                url = f"{baseUrl}/Items?searchTerm={name}&IncludeItemTypes={includeType}&Years={(int(year) - 1 if retries == 1 else int(year) +1)}&Recursive=true"
+                headers = {
+                    "Authorization": f"MediaBrowser Token={JELLYFIN_API_KEY}",
+                    "Content-Type": "application/json"
+                }
+                response = _requests.get(url, headers=headers)
+                items = list(filter((lambda item: item.get("SeriesName", "").lower() == seriesName.lower() if (includeType == "Episode" and seriesName) else True),response.json().get("Items", [])))
         if items:
             return items[0].get("Id")
         else:
-            raise Exception(f"No media found with name: {name} {'and series name: ' + seriesName if seriesName else ''}.")
+
+            raise Exception(f"No media found with name: {name}{' and series name: ' + seriesName if seriesName else ''}.")
     else:
         raise Exception(f"Failed to get Jellyfin media ID. Status code: {response.status_code}, Response: {response.text}")
 
@@ -329,10 +341,11 @@ def getJellyfinUrl() -> str | None:
             selection = jsonConfig.get("JELLYFIN_SELECTION", None)
             url = jsonConfig.get("JELLYFIN_URL", None)
             url_port = jsonConfig.get("JELLYFIN_URL_PORT", 8096)
+            protocol = jsonConfig.get("JELLYFIN_HTTP_PROTOCOL", "http")
             if installed == False :
                 return None
             if selection == "local":
-                return f"http://localhost:{url_port}"
+                return f"{protocol}://localhost:{url_port}"
             elif selection == "remote" and url:
                 return url
     except Exception as e:
