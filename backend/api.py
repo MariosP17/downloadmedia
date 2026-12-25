@@ -4006,6 +4006,14 @@ def unlink_metadata():
     performActionNoSuccessResult(fbdut.deleteBasicMediaData, path=fullpath)
     return jsonify({"message": "Metadata unlinked successfully"}), 200
 
+@app.route('/existsByTtid', methods=['GET'])
+def exists_by_ttid():
+    ttid = request.args.get('ttid')
+    if not ttid:
+        return jsonify({"error": "Ttid is required"}), 400
+
+    return performAction(fbdut.existsByTtid, ttid=ttid)
+
 if __name__ == '__main__':
     # Start the Flask app explicitly on Port 7000
     app.run(host='0.0.0.0', port=7000, debug=True)

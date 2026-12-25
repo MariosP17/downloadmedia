@@ -130,7 +130,7 @@ const normalizeSeasons = async (data: any, apiUrl: string) => {
   return normalized.sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
 };
 
-async function MediaInfo({ data, omdbData, id, apiUrl }: { data: any; omdbData?: any, id: string; apiUrl: string }) {
+async function MediaInfo({ data, omdbData, id, apiUrl, isDownloaded, mediaType }: { data: any; omdbData?: any, id: string; apiUrl: string, isDownloaded: boolean, mediaType: MediaType }) {
 
   const ret = await fetch(`${apiUrl}/savedMediaExists?ttid=${(id)}`).then(res => res.json()).catch(() => false);
   const isInSavedMedia = ret.data === true;
@@ -167,10 +167,16 @@ async function MediaInfo({ data, omdbData, id, apiUrl }: { data: any; omdbData?:
   }
   return (
     <div className="rounded-lg border border-white/10 bg-zinc-900 p-4 shadow-md flex">
-      <div>
+    <div>
       <SaveMediaButton ttid={decodedId} name={episodeName || name} year={episodeData == null ?releaseYear : new Date(episodeData.released || episodeData.airDate).getFullYear()} type={type === "movie" ? MediaType.movie : MediaType.series} poster_url={posterUrl} series_name={episodeData == null ? undefined : name} episode_info={seasonAndEpisode || undefined} initiallySaved={isInSavedMedia} />
     </div>
     <div>
+        {(mediaType === MediaType.movie || mediaType === MediaType.episode) && isDownloaded && (
+          <div className="flex items-center gap-2 mb-2">
+            <img src={`${basepath}/check.svg`} alt={name} className="w-6 h-6 rounded-full bg-white" />
+            <span className="text-green-500 font-bold">Downloaded</span> <Link href="/media" className="text-blue-500 text-sm hover:underline">Go to Media</Link>
+          </div>
+        )}
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <div>
         <span className={`text-2xl font-bold text-white`}>{(type === "series" && episodeData) ? <Link href={`/series/${encodeURIComponent(decodedId.split(":")[0])}/${encodeURIComponent(name)}`} className={"hover:text-blue-400 transition-colors cursor-pointer"}>{name}</Link> : <span>{name}</span>} <span className="ml-2 text-sm text-zinc-400">{releaseYear}</span></span>
@@ -216,7 +222,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
       return (
         <main className="p-8 bg-zinc-950 min-h-screen text-white">
             <div id="info" className={`mb-6 z-10 ${options["sticky_media_info"] ? "sticky top-20" : ""}`}>
-            <MediaInfo data={mediaData} id={id} apiUrl={apiUrl} />
+            <MediaInfo data={mediaData} id={id} apiUrl={apiUrl} isDownloaded={false} mediaType={MediaType.series} />
           </div>
           <h1 className="text-2xl font-bold mb-6">Season results for {decodeURIComponent(name)}</h1>
   
@@ -228,7 +234,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
       return (
         <main className="p-8 bg-zinc-950 min-h-screen text-white">
           <div id="info" className={`mb-6 z-10 ${options["sticky_media_info"] ? "sticky top-20" : ""}`}>
-            <MediaInfo data={mediaData} id={id} apiUrl={apiUrl} />
+            <MediaInfo data={mediaData} id={id} apiUrl={apiUrl} isDownloaded={false} mediaType={MediaType.series} />
           </div>
           <h1 className="text-2xl font-bold mb-6">Season results for {decodeURIComponent(name)}</h1>
           <div className="text-zinc-400">No season/episode data found for {type} {decodeURIComponent(name)}</div>
@@ -345,10 +351,11 @@ export default async function ItemPage({ params, searchParams }: Props) {
     }
 
     const omdbData = await getOmdbData(mediaData);
+    const isDownloaded = await fetch(`${apiUrl}/existsByTtid?ttid=${decodeURIComponent(id)}`).then(res => res.json()).then(data => data.data === true).catch(() => false);
     return (
       <main className="px-8 pt-8 bg-zinc-950 min-h-screen text-white">
         <div id="info" className={`mb-6 z-10 ${options["sticky_media_info"] ? "sticky top-20" : ""}`}>
-          <MediaInfo data={mediaData} omdbData={omdbData} id={id} apiUrl={apiUrl} />
+          <MediaInfo data={mediaData} omdbData={omdbData} id={id} apiUrl={apiUrl} isDownloaded={isDownloaded} mediaType={type === "movie" ? MediaType.movie : MediaType.episode} />
         </div>
   
         {streams.length === 0 ? (

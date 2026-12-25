@@ -4,6 +4,7 @@ import { toast } from "react-hot-toast";
 import Loader from "../../../loader";
 import FolderTree from "../../../components/FoldersTree";
 import { API_URL } from "../../../Actions/ApiUrl";
+import Link from "next/link";
 const basepath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
 type Props = {
@@ -312,7 +313,10 @@ export default function StreamActions({ hash, filename, title, id, ttid,data,opt
       clearTimeout(timeoutId);
       if (!response.ok) throw new Error();
 
-      toast.success("Download started on your remote server!");
+      toast.success(<div className="flex flex-col gap-1">
+        <span>Download started on your remote server! </span>
+        <Link className="text-blue-500 hover:underline" href="/downloads">View Downloads</Link>
+      </div>);
       intervalRef.current = setInterval(checkServerProgress, 1000);
     } catch (error: any) {
       console.error("Failed to initiate server download pipeline:", error);

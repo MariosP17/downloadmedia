@@ -43,6 +43,19 @@ def get_file_basic_data(conn, path: str) -> FileBasicData | None:
     finally:
         close_connection(conn)
 
+def get_file_basic_data_by_ttid(conn, ttid: str) -> FileBasicData | None:
+    try:
+        query = "SELECT path, ttid, title, poster, seriesTitle, episodeSeason, episodeNumber, episodeTtid, seriesPoster FROM FileBasicData WHERE ttid = %s"
+        result = fetch_query(conn, query, (ttid,))
+        if result:
+            row = result[0]
+            return FileBasicData(*row)
+    except Exception as e:
+        print(f"Failed to get file basic data by ttid: {e}")
+        raise e
+    finally:
+        close_connection(conn)
+
 def get_file_basic_data_direct_parent(conn, path: str) -> FileBasicData | None:
     try:
         descendant_pattern = _descendant_pattern(path)

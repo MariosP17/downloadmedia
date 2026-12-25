@@ -71,6 +71,18 @@ def exists(db_config: object, path: str) -> bool:
     finally:
         close_connection(conn)
 
+def existsByTtid(db_config: object, ttid: str) -> bool:
+    conn = get_connection(db_config)
+    try:
+        file_basic_data = fbdb.get_file_basic_data_by_ttid(conn, ttid)
+        print(f"Exists check for ttid '{ttid}': {'Found' if file_basic_data else 'Not Found'}")
+        return file_basic_data is not None
+    except Exception as e:
+        print(f"Failed to check existence of basic media data by ttid: {e}")
+        raise e
+    finally:
+        close_connection(conn)
+
 def findChildren(db_config: object, path: str) -> List[str]:
     conn = get_connection(db_config)
     try:
