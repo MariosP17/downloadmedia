@@ -99,8 +99,8 @@ function SearchResultsList() {
   const moviesContainerRef = useRef<HTMLDivElement>(null);
   const seriesContainerRef = useRef<HTMLDivElement>(null);
 
-  const isMediaInSaved = (id: string, savedIds: string[]) => {
-    return savedIds.includes(id);
+  const isMediaInList = (id: string, ids: string[]) => {
+    return ids.includes(id);
   }
 
   useEffect(() => {
@@ -143,14 +143,23 @@ function SearchResultsList() {
         const movieIds = allMediaSavedIds.data.movies || [];
         const seriesIds = allMediaSavedIds.data.series || [];
 
+        const downloadedIdsResponse = await fetch(await API_URL + '/getDownloadedMediaIds?type=movies');
+        const downloadedIds = await downloadedIdsResponse.json();
+        if (!downloadedIds.success) {
+          toast.error(`Failed to load downloaded media IDs: ${downloadedIds.message || 'Unknown error'}`);
+        }
+        const downloadedMovieIds = downloadedIds.data || [];
+
         const movieData = await movieRes.json();
         const seriesData = await seriesRes.json();
         for (const movie of movieData.metas) {
-          const isInSaved = isMediaInSaved(movie.id, movieIds);
+          const isInDownloaded = isMediaInList(movie.id, downloadedMovieIds);
+          const isInSaved = isMediaInList(movie.id, movieIds);
           movie.isInSaved = isInSaved;
+          movie.isInDownloaded = isInDownloaded;
         }
         for (const series of seriesData.metas) {
-          const isInSaved = isMediaInSaved(series.id, seriesIds);
+          const isInSaved = isMediaInList(series.id, seriesIds);
           series.isInSaved = isInSaved;
         }
         setMovies(movieData.metas || []);
@@ -236,7 +245,8 @@ function SearchResultsList() {
                           alt={movie.name}
                           className="poster"
                         />
-                        <img src={ `${basepath}/check.svg` } alt="Saved" className={`bg-white rounded-full absolute top-2 right-2 w-6 h-6 ${movie.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity duration-300`} />
+                        <img src={ `${basepath}/bookmarked.svg` } alt="Saved" className={`absolute top-2 right-2 w-6 h-6 ${movie.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity duration-300`} />
+                        <img src={ `${basepath}/downloaded.svg` } alt="Context Menu" className={`absolute top-2 left-2 w-6 h-6 ${movie.isInDownloaded ? 'opacity-100' : 'opacity-0'} transition-opacity` } />
                       </div>
                     </div>
                     </Link>
@@ -296,7 +306,7 @@ function SearchResultsList() {
                     > 
                       <div className="relative">
                         <FallbackImage src={show.poster} alt={show.name} className="poster object-cover rounded-lg" />
-                        <img src={ `${basepath}/check.svg` } alt="Saved" className={`bg-white rounded-full absolute top-2 right-2 w-6 h-6 ${show.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity duration-300`} />
+                        <img src={ `${basepath}/bookmarked.svg` } alt="Saved" className={`absolute top-2 right-2 w-6 h-6 ${show.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity duration-300`} />
                       </div>
                     </div>
                     </Link>

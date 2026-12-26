@@ -119,14 +119,24 @@ export default function SearchPage() {
         }
         const moviesIds = allSavedMediaData.data.movies || [];
         const seriesIds = allSavedMediaData.data.series || [];
+
+        const downloadedIdsResponse = await fetch(await API_URL + '/getDownloadedMediaIds?type=movies');
+        const downloadedIds = await downloadedIdsResponse.json();
+        if (!downloadedIds.success) {
+          toast.error(`Failed to load downloaded media IDs: ${downloadedIds.message || 'Unknown error'}`);
+        }
+        const downloadedMovieIds = downloadedIds.data || [];
+
         const movieData = await movieRes.json();
         const seriesData = await seriesRes.json();
         for (const movie of movieData.metas) {
-          const isInSaved = isMediaInSaved(movie.id, moviesIds);
+          const isInSaved = isMediaInList(movie.id, moviesIds);
+          const isInDownloaded = isMediaInList(movie.id, downloadedMovieIds);
           movie.isInSaved = isInSaved;
+          movie.isInDownloaded = isInDownloaded;
         }
         for (const series of seriesData.metas) {
-          const isInSaved = isMediaInSaved(series.id, seriesIds);
+          const isInSaved = isMediaInList(series.id, seriesIds);
           series.isInSaved = isInSaved;
         }
         setMovies(movieData.metas);
@@ -139,7 +149,7 @@ export default function SearchPage() {
       }
     }
 
-    const isMediaInSaved = (ttid: string, ids: string[]) => {
+    const isMediaInList = (ttid: string, ids: string[]) => {
       return ids.includes(ttid);
     };
 
@@ -220,7 +230,8 @@ export default function SearchPage() {
                           alt={movie.name}
                           className="poster"
                         />
-                        <img src={ `${basepath}/check.svg` } alt="Context Menu" className={`rounded-full bg-white absolute top-2 right-2 w-6 h-6 ${movie.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity` } />
+                        <img src={ `${basepath}/bookmarked.svg` } alt="Context Menu" className={`absolute top-2 right-2 w-6 h-6 ${movie.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity` } />
+                        <img src={ `${basepath}/downloaded.svg` } alt="Context Menu" className={`absolute top-2 left-2 w-6 h-6 ${movie.isInDownloaded ? 'opacity-100' : 'opacity-0'} transition-opacity` } />
                       </div>
                     </div>
                     </Link>
@@ -273,7 +284,7 @@ export default function SearchPage() {
                     > 
                       <div className="relative">
                         <FallbackImage src={show.poster} alt={show.name} className="poster object-cover rounded-lg" />
-                        <img src={ `${basepath}/check.svg` } alt="Context Menu" className={`rounded-full bg-white absolute top-2 right-2 w-6 h-6 ${show.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity` } />
+                        <img src={ `${basepath}/bookmarked.svg` } alt="Context Menu" className={`absolute top-2 right-2 w-6 h-6 ${show.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity` } />
                       </div>
                     </div>
                     </Link>

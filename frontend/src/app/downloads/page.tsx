@@ -15,7 +15,7 @@ type DownloadItem = {
   name?: string;       // Name of the movie or episode
   type?: "movie" | "series"; 
   progress: number;    // E.g., a number from 0 to 100
-  status?: "downloading" | "completed" | "cancelled" | "paused";
+  status?: string;      // E.g., "Downloading", "Completed", "Failed"
   thumbnail?: string;
 };
 
@@ -439,6 +439,13 @@ export default function DownloadsPage() {
                         {progress >= 0 ? `${progress.toFixed(2)}%` : null}
                       </span>
                     </div>
+                  {isFailed && status && (
+                    <div className="flex-shrink-0 flex justify-center mt-2">
+                      <span className="text-xs text-zinc-400 font-mono">
+                        {status}
+                      </span>
+                    </div>
+                  )}
                   </div>
                 </motion.div>
               );

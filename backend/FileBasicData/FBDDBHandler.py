@@ -140,3 +140,23 @@ def rename_file_basic_data(conn, old_path: str, new_path: str):
         raise e
     finally:
         close_connection(conn)
+
+def get_media_ids(conn, media_type: str) -> List[str]:
+    try:
+        if media_type == "movies":
+            query = "SELECT ttid FROM FileBasicData WHERE seriesTitle IS NULL"
+        elif media_type == "episodes":
+            query = "SELECT ttid FROM FileBasicData WHERE seriesTitle IS NOT NULL"
+        else:
+            query = "SELECT ttid FROM FileBasicData"
+
+        result = fetch_query(conn, query)
+        if result:
+            return [row[0] for row in result]
+        else:
+            return []
+    except Exception as e:
+        print(f"Failed to get media IDs for type {media_type}: {e}")
+        raise e
+    finally:
+        close_connection(conn)

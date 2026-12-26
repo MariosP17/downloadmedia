@@ -37,6 +37,20 @@ const getAllSavedMediaIds = async (apiUrl: string): Promise<Set<string>> => {
   }
 };
 
+const getAllDownloadedMediaIds = async (apiUrl: string): Promise<Set<string>> => {
+  try {
+    const res = await fetch(`${apiUrl}/getDownloadedMediaIds?type=episodes`);
+    const data = await res.json();
+    if (data.success !== true) {
+      throw new Error(data.message || 'Failed to fetch downloaded media IDs');
+    }
+    return new Set(data.data);
+  } catch (error) {
+    console.error('Error checking downloaded status:', error);
+    return new Set(); // Return an empty set on error
+  }
+};
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { name } = await params;
   return {
@@ -49,7 +63,12 @@ const fetchAllSavedMediaIds = async (apiUrl: string) => {
   return savedMediaIds;
 }
 
-const isMediaInSaved = (ttid: string, ids: Set<string>): boolean => {
+const fetchAllDownloadedMediaIds = async (apiUrl: string) => {
+  const downloadedMediaIds = await getAllDownloadedMediaIds(apiUrl);
+  return downloadedMediaIds;
+}
+
+const isMediaInList = (ttid: string, ids: Set<string>): boolean => {
   return ids.has(ttid);
 };
 
@@ -58,14 +77,16 @@ const normalizeSeasons = async (data: any, apiUrl: string) => {
 
   if (!data) return normalized;
   const allSavedMediaIds = await fetchAllSavedMediaIds(apiUrl); // Fetch and cache all saved media IDs
+  const allDownloadedMediaIds = await fetchAllDownloadedMediaIds(apiUrl); // Fetch and cache all downloaded media IDs
   // Cinemeta meta endpoint provides a `videos` array with episode info
   if (Array.isArray(data.videos) && data.videos.length > 0) {
     const bySeason: Record<string, any[]> = {};
     for (const ep of data.videos) {
-      const isInSavedMedia = isMediaInSaved(ep.id, allSavedMediaIds);
+      const isInSavedMedia = isMediaInList(ep.id, allSavedMediaIds);
+      const isInDownloaded = isMediaInList(ep.id, allDownloadedMediaIds);
       const sn = ep.season ?? ep.seasonNumber ?? String(ep.season || 0);
       bySeason[sn] = bySeason[sn] || [];
-      const episodeWithSavedStatus = { ...ep, isInSaved: isInSavedMedia };
+      const episodeWithSavedStatus = { ...ep, isInSaved: isInSavedMedia, isInDownloaded: isInDownloaded };
       bySeason[sn].push(episodeWithSavedStatus);
     };
     
@@ -173,7 +194,7 @@ async function MediaInfo({ data, omdbData, id, apiUrl, isDownloaded, mediaType }
     <div>
         {(mediaType === MediaType.movie || mediaType === MediaType.episode) && isDownloaded && (
           <div className="flex items-center gap-2 mb-2">
-            <img src={`${basepath}/check.svg`} alt={name} className="w-6 h-6 rounded-full bg-white" />
+            <img src={`${basepath}/downloaded.svg`} alt={name} className="w-6 h-6" />
             <span className="text-green-500 font-bold">Downloaded</span> <Link href="/media" className="text-blue-500 text-sm hover:underline">Go to Media</Link>
           </div>
         )}

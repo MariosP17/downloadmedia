@@ -489,11 +489,12 @@ def checkForSubsAndDownload(filename, ttid):
     if has_subs is False:
         dirname = os.path.dirname(filename)
         base_name = os.path.splitext(os.path.basename(filename))[0]
-        subtitle_filename = os.path.join(dirname, base_name + ".en.srt")
+        language =  getOptions().get("default_subtitles_language", "en")
+        subtitle_filename = os.path.join(dirname, base_name + f".{language}.srt")
         if not os.path.exists(subtitle_filename):
-            print(f"Subtitle file not found for {filename}. Attempting to download subtitles for ttid: {ttid}")
+            print(f"Subtitle file not found for {filename}. Attempting to download subtitles for ttid: {ttid} with language: {language}.")
             try:
-                subtitle_id = getSubtitleId(ttid, language="en")
+                subtitle_id = getSubtitleId(ttid, language=language)
                 if subtitle_id:
                     download_and_save_subtitle(subtitle_id, subtitle_filename)
                 else:
@@ -677,7 +678,7 @@ def download_stream_task(identifier: str, idx: str, path: str = None, name: str 
             return
         else:
             print(f"Error downloading {task_key}: {e}")
-            _update_download_record(task_key, ttid=ttid, progress=-2.0)
+            _update_download_record(task_key, ttid=ttid, progress=-2.0, status=str(e))
             with progress_lock:
                 download_cancel_requests.pop(task_key, None)
         
@@ -3453,7 +3454,7 @@ def get_all_logs_lines():
     }), 200
 
 def getOptions():
-    """Reads settings.json and returns the 'settings' dictionary."""
+    """Reads settings.json and returns the 'options' dictionary."""
     try:
         with open("settings.json", "r", encoding="utf-8") as settings_file:
             content = settings_file.read().strip()
@@ -4013,6 +4014,12 @@ def exists_by_ttid():
         return jsonify({"error": "Ttid is required"}), 400
 
     return performAction(fbdut.existsByTtid, ttid=ttid)
+
+@app.route('/getDownloadedMediaIds', methods=['GET'])
+def get_downloaded_media_ids():
+    media_type = request.args.get('type')
+
+    return performAction(fbdut.getMediaIds, type=media_type)
 
 if __name__ == '__main__':
     # Start the Flask app explicitly on Port 7000

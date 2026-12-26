@@ -10,7 +10,7 @@ export type Options = {
 
 
 export default function Options() {
-    const [languages, setLanguages] = useState<string>();
+    const [languages, setLanguages] = useState<{ name: string; code: string,id: number }[]>();
     // const [loading, setLoading] = useState(false);
     
 
@@ -78,6 +78,9 @@ export default function Options() {
             <OptionType typeKey="logs_page_size" value={options["logs_page_size"] || 0} type="<number>" min={1} onChange={(newValue) => setOptions((prev) => ({ ...prev, logs_page_size: newValue }))} />
             <OptionType typeKey="download_mode" value={options["download_mode"] || ""} type="<dropdown>" options={[{key: "serial", value: "Serial"}, {key: "parallel", value: "Parallel"}]} onChange={(newValue) => setOptions((prev) => ({ ...prev, download_mode: newValue }))} />
             <OptionType typeKey="auto_download_subs" value={options["auto_download_subs"] || false} type="<boolean>" onChange={(newValue) => setOptions((prev) => ({ ...prev, auto_download_subs: newValue }))} />
+            {options["auto_download_subs"] && (
+                <OptionType typeKey="default_subtitles_language" value={options["default_subtitles_language"] || "en"} type="<dropdown>" options={languages?.map((lang) => ({key: lang.code, value: lang.name})) || []} onChange={(newValue) => setOptions((prev) => ({ ...prev, default_subtitles_language: newValue }))} />
+            )}
             <OptionType typeKey="sticky_streams_scroller" value={options["sticky_streams_scroller"] || false} type="<boolean>" onChange={(newValue) => setOptions((prev) => ({ ...prev, sticky_streams_scroller: newValue }))} />
             <OptionType typeKey="sort_streams_by_size" value={options["sort_streams_by_size"] || "No"} type="<dropdown>" options={[{key: "No", value: "No"}, {key: "Ascending", value: "Ascending"}, {key: "Descending", value: "Descending"}]} onChange={(newValue) => setOptions((prev) => ({ ...prev, sort_streams_by_size: newValue }))} />
             <OptionType typeKey="show_embedded" value={options["show_embedded"] || false} type="<boolean>" onChange={(newValue) => setOptions((prev) => ({ ...prev, show_embedded: newValue }))} />

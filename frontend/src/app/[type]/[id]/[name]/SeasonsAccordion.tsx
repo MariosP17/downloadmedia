@@ -487,7 +487,8 @@ export default function SeasonsAccordion({ seasons, type, ttid,series_name, opti
                       > 
                         <div className="relative">
                           <FallbackImage src={ep.thumbnail || ep.poster || ep.cover || `${basepath}/no-poster-16-9.jpg`} fallback={`${basepath}/no-poster-16-9.jpg`} alt={ename} />
-                          <img src={ `${basepath}/check.svg` } className={`absolute bg-white rounded-full top-1 right-1 w-5 h-5 ${ep.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity duration-200`} />
+                          <img src={ `${basepath}/bookmarked.svg` } className={`absolute top-1 right-1 w-5 h-5 ${ep.isInSaved ? 'opacity-100' : 'opacity-0'} transition-opacity duration-200`} />
+                          <img src={ `${basepath}/downloaded.svg` } alt="Context Menu" className={`absolute top-2 left-2 w-6 h-6  ${ep.isInDownloaded ? 'opacity-100' : 'opacity-0'} transition-opacity` } />
                         </div>
                       </div>
                       </Link>

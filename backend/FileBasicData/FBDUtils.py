@@ -105,3 +105,14 @@ def renameBasicMediaData(db_config: object, old_path: str, new_path: str):
         raise e
     finally:
         close_connection(conn)
+
+def getMediaIds(db_config: object, type: str) -> List[str]:
+    conn = get_connection(db_config)
+    try:
+        media_ids = fbdb.get_media_ids(conn, type)
+        return media_ids
+    except Exception as e:
+        print(f"Failed to retrieve media IDs: {e}")
+        raise e
+    finally:
+        close_connection(conn)

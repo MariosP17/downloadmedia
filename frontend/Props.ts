@@ -34,6 +34,7 @@ export const OptionsNames : Record<string, string> =
     "download_mode" : "Download mode",
     "subtitle_languages" : "Subtitle languages",
     "auto_download_subs" : "Automatically download subtitles if they're missing",
+    "default_subtitles_language" : "Default subtitles language",
     "MoviesFolder" : "Movies Folder",
     "TVShowsFolder" : "TV Shows Folder",
     "StremioFolder" : "Stremio Data Folder",
