@@ -16,9 +16,10 @@ type LanguageEntryProps = {
     cancelAdd?: () => void;
     afterAdd?: () => void;
     afterDelete?: () => void;
+    afterUpdate?: () => void;
 };
 
-function LanguageEntry({ language, add = false, cancelAdd, afterAdd, afterDelete }: LanguageEntryProps) {
+function LanguageEntry({ language, add = false, cancelAdd, afterAdd, afterDelete, afterUpdate }: LanguageEntryProps) {
     const [isEditing, setIsEditing] = useState(add || false);
     const [originalLanguage, setOriginalLanguage] = useState({ ...language });
     const [loading, setLoading] = useState(false);
@@ -39,6 +40,7 @@ function LanguageEntry({ language, add = false, cancelAdd, afterAdd, afterDelete
         if (!result.success) throw new Error(result.message || "Failed to update language");
         setOriginalLanguage({ ...updatedLanguage });
         setLanguage({ ...updatedLanguage });
+        if (afterUpdate) afterUpdate();
         setIsEditing(false);
         } catch (error) {
             console.error("Error saving language:", error);
@@ -251,6 +253,21 @@ const [isAdding, setIsAdding] = useState(false);
         void fetchLanguages();
     }
 
+    const handleAfterUpdate = () => {
+        // Refresh the languages list after updating a language
+        const fetchLanguages = async () => {
+            try {
+                const res = await fetch(`${await API_URL}/getLanguages`);
+                const data = await res.json();
+                if (data.success === false) throw new Error(data.message || "Failed to fetch languages");
+                setLanguages(data.data || []);
+            } catch (error) {
+                console.error("Error fetching languages:", error);
+            }
+        };
+        void fetchLanguages();
+    }
+
   return (
     <div>
     <div onClick={() => setOpenEditor(true)} className="w-auto items-center justify-center cursor-pointer border border-zinc-700 rounded-md p-2 max-h-48 overflow-y-auto bg-zinc-900 text-zinc-200 text-xs font-medium flex gap-2">
@@ -274,7 +291,7 @@ const [isAdding, setIsAdding] = useState(false);
                 <p className="text-sm text-zinc-400 mb-1">Existing Languages</p>
                 <div className="flex flex-col gap-2 mb-2">
                     {Languages.map((language) => (
-                        <LanguageEntry key={language.code} language={language} afterDelete={handleAfterDelete} />
+                        <LanguageEntry key={language.code} language={language} afterDelete={handleAfterDelete} afterUpdate={handleAfterUpdate} />
                     ))}
                     {isAdding && <LanguageEntry language={{ name: "", code: "", id: 0 }} add={true} cancelAdd={() => setIsAdding(false)} afterAdd={handleAfterAdd} />}
                 </div>
